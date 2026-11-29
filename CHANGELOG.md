@@ -22,6 +22,67 @@ esta versión corrige ese error de versionado además del bug.
   Los duplicados dentro de una fila siguen permitidos y se suman
   (equivalente denso), documentado en `ExactCSR`.
 
+### Corregido (validación adversaria, 2026-11-29)
+
+Una validación independiente (dos agentes adversarios + re-corrida
+limpia de mutmut) encontró dos bugs reales y varios leves, todos
+arreglados en esta misma versión, aún sin publicar:
+
+- **`verify_certificate` aceptaba certificados `sqrt` con raíz
+  negativa** (`[-2, -2]` para `[4, 4]`): la rama `sqrt` solo pedía
+  `lo_out² <= lo_in` y `hi_out² >= hi_in`, que la raíz negativa
+  también cumple. Ahora exige `lo_out >= 0`, y además comprueba
+  que la versión sea la de esta librería, que la regla sea la que
+  la librería emite para esa operación y que los inputs tengan la
+  forma exacta (en `sqrt`, la etiqueta `digits=N` con N entero no
+  negativo).
+- **`audit_mode` no verificaba `neg`, `sqrt`, `exp`, `log` ni
+  `spmm`**, aunque su docstring prometía cada operación. Ahora
+  los cubre todos: `neg` contra la referencia en `Fraction`,
+  `sqrt` por su propiedad definitoria, `exp`/`log` contra
+  `Decimal` (oráculo independiente, precisión ajustada a la
+  magnitud) y `spmm` contra el producto denso exacto.
+- **`ExactCSR.from_dict`/`from_json` rechazaban datos corruptos
+  con `KeyError`/`TypeError` crudos** (campo ausente, `data` con
+  float). Ahora dan `ValueError`, como promete el contrato.
+- **`MNE.from_dict` aceptaba cotas no-texto en silencio**: un
+  float `0.1` se leía como su valor binario y `True` como 1. Ahora
+  las cotas deben ser texto exacto.
+- **Versión `1.0` y `True` aceptadas como versión 1** (en `MNE`,
+  `ExactCSR` y `Certificate.from_dict`): ahora la versión debe ser
+  el entero `1`. `Certificate.from_dict` valida además todos los
+  campos (sin `KeyError` ni coerciones silenciosas).
+- **`ExactCSR` aceptaba `data="12"` como dos entradas**: un str
+  no es una secuencia de entradas; ahora se rechaza, igual que un
+  `data` no iterable.
+- **Ancho de intervalo de `exp`/`log`**: el resultado era el rango
+  real más hasta `2·10**-digits` (cada extremo aportaba su error).
+  Los presupuestos se ajustaron a la mitad, así que ahora el ancho
+  es el rango real más `10**-digits`, como prometen los docstrings
+  y el README.
+- **`exp([999, 1001])` tardaba minutos antes de rechazar**: la
+  guarda se comprobaba por extremo dentro de `_exp_bounds`. Ahora
+  `exp` comprueba el intervalo entero antes de calcular nada y
+  rechaza al instante.
+- **El sdist NO era byte-determinista** (la afirmación de esta
+  entrada era falsa): no solo el header gzip llevaba la hora
+  actual, también 13 miembros del tar (archivos generados por el
+  build). `tools/normalize_sdist.py` reescribe el tar con mtimes,
+  uid/gid y nombres normalizados a `SOURCE_DATE_EPOCH` y el header
+  gzip con ese mtime; `ci.yml` y `slsa.yml` lo usan, así que el
+  sdist publicado y el atestado por SLSA son el mismo archivo.
+  Verificado: dos builds dan el mismo sha256 en wheel y sdist.
+- Comentario inexacto en `exact()`: `numpy.bool_` no define
+  `__index__` en este NumPy; se rechaza por dtype kind `'b'`
+  antes de esa rama, y el comentario lo dice ahora.
+- La fila de `sqrt` en `docs/COVERAGE.md` decía 89 casos en
+  `Cases.lean`: son 36 (26 `SqrtCert` + 10 `SqrtInterval`); 89 es
+  el total de teoremas del archivo.
+- El número del bench que el validador dijo que no reproducía
+  (~280 ms para la suma exacta de 100k) sí reproduce en limpio
+  (274 ms medidos): lo había medido con la máquina cargada. Sin
+  cambios.
+
 ### Añadido
 
 - `rr_pf.audit`: referencia independiente en `Fraction`,
@@ -56,8 +117,10 @@ esta versión corrige ese error de versionado además del bug.
   informe JSON) y sección "Cuándo NO usar RR-PF" en el README.
 - `docs/COVERAGE.md`: matriz honesta función → test → teorema Lean
   → correspondencia → auditoría externa.
-- Distribución: builds con `SOURCE_DATE_EPOCH` (deterministas),
-  SBOM CycloneDX (`tools/generate_sbom.py`) y provenance SLSA
+- Distribución: builds con `SOURCE_DATE_EPOCH` (deterministas:
+  el wheel ya lo era; el sdist se normaliza con
+  `tools/normalize_sdist.py`, ver arriba), SBOM CycloneDX
+  (`tools/generate_sbom.py`) y provenance SLSA
   (`.github/workflows/slsa.yml`, pendiente de verificar en el
   primer release con tag).
 

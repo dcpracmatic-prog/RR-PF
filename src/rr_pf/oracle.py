@@ -59,14 +59,17 @@ def exact(value) -> Fraction:
         raise TypeError("bool is not a matrix entry")
     if isinstance(value, int):
         return Fraction(value)
+    # numpy.bool_ no es un bool de Python, pero sigue siendo un bool:
+    # se rechaza por dtype kind ('b') sin importar numpy. (No define
+    # __index__ en este numpy, así que sin este cheque caería al
+    # rechazo final con un mensaje menos claro.)
+    dtype = getattr(value, "dtype", None)
+    if dtype is not None and getattr(dtype, "kind", None) == "b":
+        raise TypeError("bool is not a matrix entry")
     if hasattr(value, "__index__"):
         # Integer-like scalars such as numpy.int64: exact, no rounding.
-        # numpy.bool_ also defines __index__ through its dtype, so it
-        # is rejected first (dtype kind 'b'); numpy floats have no
-        # __index__ and fall through to the float rejection below.
-        dtype = getattr(value, "dtype", None)
-        if dtype is not None and getattr(dtype, "kind", None) == "b":
-            raise TypeError("bool is not a matrix entry")
+        # numpy floats have no __index__ and fall through to the float
+        # rejection below.
         return Fraction(operator.index(value))
     if isinstance(value, Decimal):
         return Fraction(value)
@@ -117,7 +120,19 @@ class ExactCSR:
             indices = tuple(_as_index(j, "column index") for j in indices)
         except TypeError:
             raise CSRValidationError("indptr and indices must be sequences") from None
-        data = tuple(exact(v) for v in data)
+        # Un str no es una secuencia de entradas: "12" se iteraría
+        # como '1', '2' y se aceptaría como dos entradas. Y un data
+        # no iterable (un int) debe dar CSRValidationError, no
+        # TypeError crudo; el TypeError de exact() por una entrada
+        # float/bool sí se propaga tal cual (es el rechazo
+        # documentado de esas entradas).
+        if isinstance(data, (str, bytes)):
+            raise CSRValidationError("data debe ser una secuencia de entradas, no texto")
+        try:
+            data_iter = iter(data)
+        except TypeError:
+            raise CSRValidationError("data debe ser una secuencia de entradas") from None
+        data = tuple(exact(v) for v in data_iter)
         if len(indptr) != nrows + 1:
             raise CSRValidationError(f"indptr must have length nrows+1 = {nrows + 1}")
         if indptr[0] != 0:
@@ -169,11 +184,21 @@ class ExactCSR:
     def from_dict(cls, d) -> "ExactCSR":
         if not isinstance(d, dict) or d.get("format") != "rr_pf.ExactCSR":
             raise ValueError("no es un documento rr_pf.ExactCSR")
-        if d.get("version") != 1:
+        version = d.get("version")
+        if type(version) is not int or version != 1:
             raise ValueError(
-                f"versión de formato no soportada: {d.get('version')!r} (solo 1)"
+                f"versión de formato no soportada: {version!r} (solo 1)"
             )
-        return cls(d["shape"], d["indptr"], d["indices"], d["data"])
+        # Un documento corrupto se rechaza con ValueError, no con
+        # KeyError/TypeError crudos: quien captura ValueError (el
+        # contrato de from_dict) debe poder tratarlo como inválido.
+        for key in ("shape", "indptr", "indices", "data"):
+            if key not in d:
+                raise CSRValidationError(f"documento ExactCSR sin campo {key!r}")
+        try:
+            return cls(d["shape"], d["indptr"], d["indices"], d["data"])
+        except TypeError as exc:
+            raise CSRValidationError(f"documento ExactCSR inválido: {exc}") from None
 
     def to_json(self) -> str:
         import json
@@ -184,7 +209,11 @@ class ExactCSR:
     def from_json(cls, text) -> "ExactCSR":
         import json
 
-        return cls.from_dict(json.loads(text))
+        try:
+            d = json.loads(text)
+        except Exception:
+            raise ValueError("JSON no válido para ExactCSR") from None
+        return cls.from_dict(d)
 
     def matvec(self, x: Iterable) -> list[Fraction]:
         """Exact y = A @ x. Returns a list of Fraction of length nrows."""
@@ -228,6 +257,12 @@ class ExactCSR:
                 for j in range(K):
                     acc[j] += a * brow[j]
             Y.append(acc)
+        if _core._AUDIT_MODE:
+            # Audit mode: recompute from the dense reconstruction and
+            # compare. Importación perezosa como en matvec.
+            from .audit import _check_spmm_dense
+
+            _check_spmm_dense(self, rows, Y)
         return Y
 
 

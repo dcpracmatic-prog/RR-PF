@@ -43,9 +43,11 @@ MNE(2).log()                    # ln 2, enclosed to 10**-50
 
 Division by an interval that contains 0 raises `ZeroDivisionError`.
 `log` needs a strictly positive interval; `exp` and `log` enclose
-to `10**-digits` (default 50) for a point. There are no
-trigonometric functions: see [`docs/COVERAGE.md`](docs/COVERAGE.md)
-for why, and `mpmath.iv` as the alternative.
+to `10**-digits` (default 50) for a point, and for an interval the
+width is the true range over the interval plus `10**-digits`.
+There are no trigonometric functions: see
+[`docs/COVERAGE.md`](docs/COVERAGE.md) for why, and `mpmath.iv`
+as the alternative.
 
 ## Oracle
 

@@ -48,6 +48,33 @@ def _audit_check(op, a, b, result):
     _check_interval_op(op, a, b, result)
 
 
+def _audit_check_unary(op, a, result):
+    """If audit mode is on, verify one unary operation (``neg``)."""
+    if not _AUDIT_MODE:
+        return
+    from .audit import _check_unary_op
+
+    _check_unary_op(op, a, result)
+
+
+def _audit_check_sqrt(a, result):
+    """If audit mode is on, verify a sqrt by its defining property."""
+    if not _AUDIT_MODE:
+        return
+    from .audit import _check_sqrt
+
+    _check_sqrt(a, result)
+
+
+def _audit_check_transcendental(kind, a, result, digits):
+    """If audit mode is on, verify ``exp``/``log`` against Decimal."""
+    if not _AUDIT_MODE:
+        return
+    from .audit import _check_transcendental
+
+    _check_transcendental(kind, a, result, digits)
+
+
 def as_fraction(value) -> Fraction:
     if isinstance(value, Fraction):
         return value
@@ -183,12 +210,19 @@ class MNE:
     def from_dict(cls, d) -> "MNE":
         if not isinstance(d, dict) or d.get("format") != "rr_pf.MNE":
             raise InvalidInputError("no es un documento rr_pf.MNE")
-        if d.get("version") != 1:
+        version = d.get("version")
+        if type(version) is not int or version != 1:
             raise InvalidInputError(
-                f"versión de formato no soportada: {d.get('version')!r} (solo 1)"
+                f"versión de formato no soportada: {version!r} (solo 1)"
             )
+        # Las cotas son texto exacto, como las escribe to_dict. Un
+        # float (0.1) se leería como su valor binario y un bool como
+        # 1: eso es otro documento, no este formato.
+        lo_s, hi_s = d.get("lo"), d.get("hi")
+        if not isinstance(lo_s, str) or not isinstance(hi_s, str):
+            raise InvalidInputError("cotas deben ser texto exacto")
         try:
-            lo, hi = Fraction(d["lo"]), Fraction(d["hi"])
+            lo, hi = Fraction(lo_s), Fraction(hi_s)
         except Exception:
             raise InvalidInputError("cotas no legibles como racionales") from None
         return cls._from_bounds(lo, hi)
@@ -227,7 +261,9 @@ class MNE:
     __radd__ = __add__
 
     def __neg__(self) -> "MNE":
-        return self._from_bounds(-self._hi, -self._lo)
+        result = self._from_bounds(-self._hi, -self._lo)
+        _audit_check_unary("neg", self, result)
+        return result
 
     def __sub__(self, other) -> "MNE":
         other = other if isinstance(other, MNE) else MNE(other)
@@ -288,14 +324,18 @@ class MNE:
             num_r = _is_square(self.exact.numerator)
             den_r = _is_square(self.exact.denominator)
             if num_r is not None and den_r is not None:
-                return MNE(Fraction(num_r, den_r))
+                result = MNE(Fraction(num_r, den_r))
+                _audit_check_sqrt(self, result)
+                return result
         lower, _ = self._sqrt_bounds(self._lo, digits)
         _, upper = self._sqrt_bounds(self._hi, digits)
-        return self._from_bounds(lower, upper)
+        result = self._from_bounds(lower, upper)
+        _audit_check_sqrt(self, result)
+        return result
 
     @staticmethod
     def _exp_bounds(value: Fraction, digits: int):
-        """Cotas rigurosas de exp(value) con ancho <= 10**-digits.
+        """Cotas rigurosas de exp(value) con ancho <= 10**-digits / 2.
 
         Reducción de rango: exp(value) = exp(r)**(2**m) con
         |r| <= 1/2. La serie de Taylor de exp(r) se suma hasta que el
@@ -320,9 +360,12 @@ class MNE:
         bound = Fraction(3) ** ceil_q if ceil_q > 0 else Fraction(1)
         # Presupuesto: el ancho inicial es 2*eps0 y cada cuadrado lo
         # multiplica por (u+l) <= 4 (peor caso). Con eps0 como abajo,
-        # el ancho final es <= 10**-digits; el factor 4**(m+1) deja
-        # margen para esa amplificación y para el redondeo de la serie.
-        eps0 = Fraction(1, scale * (4 ** (m + 1)) * bound)
+        # el ancho final por llamada es <= 10**-digits / 2, así que
+        # para un intervalo el ancho total es el rango real más
+        # 10**-digits (cada extremo aporta hasta 10**-digits/2). El
+        # factor 2 extra es justo ese margen; el factor 4**(m+1)
+        # deja margen para la amplificación y el redondeo de la serie.
+        eps0 = Fraction(1, 2 * scale * (4 ** (m + 1)) * bound)
         total = Fraction(1)
         term = Fraction(1)
         k = 0
@@ -341,15 +384,24 @@ class MNE:
     def exp(self, digits: int = 50) -> "MNE":
         """Enclosure de exp sobre el intervalo (creciente: [exp(lo), exp(hi)]).
 
-        Como ``sqrt``: para un punto el ancho es <= 10**-digits; para
-        un intervalo el ancho es el de exp sobre el intervalo más ese
-        error. ``exp(0)`` es exactamente 1.
+        Para un punto el ancho es <= 10**-digits; para un intervalo
+        el ancho es el rango real de exp sobre el intervalo más
+        10**-digits (cada extremo aporta hasta 10**-digits/2).
+        ``exp(0)`` es exactamente 1. La guarda |x| <= 1000 se
+        comprueba sobre el intervalo entero antes de calcular nada:
+        sin ella, exp([999, 1001]) calcularía primero el enclosure
+        de 999 (minutos) y solo después rechazaría el 1001.
         """
         if not isinstance(digits, int) or digits < 0:
             raise InvalidInputError("digits debe ser un entero no negativo")
+        if abs(self._lo) > 1000 or abs(self._hi) > 1000:
+            raise InvalidInputError(
+                "exp: |x| > 1000 no admite enclosure exacta razonable")
         lower, _ = self._exp_bounds(self._lo, digits)
         _, upper = self._exp_bounds(self._hi, digits)
-        return self._from_bounds(lower, upper)
+        result = self._from_bounds(lower, upper)
+        _audit_check_transcendental("exp", self, result, digits)
+        return result
 
     @staticmethod
     def _atanh_bounds(y: Fraction, eps: Fraction):
@@ -373,12 +425,14 @@ class MNE:
 
     @staticmethod
     def _log_bounds(value: Fraction, digits: int):
-        """Cotas rigurosas de log(value), value > 0, ancho <= 10**-digits.
+        """Cotas rigurosas de log(value), value > 0, ancho <= 10**-digits / 2.
 
         Se escribe value = m * 2**e con m en [1, 2) y se usa
         log(value) = log(m) + e*log(2), con log(m) = 2*atanh((m-1)/(m+1))
         y log(2) = 2*atanh(1/3). El presupuesto de error se reparte:
-        la mitad para log(m) y la mitad para e*log(2).
+        la mitad para log(m) y la mitad para e*log(2). El ancho por
+        llamada es la mitad del presupuesto (10**-digits / 2) para
+        que el intervalo total quede en rango + 10**-digits.
         """
         if value == 1:
             return Fraction(0), Fraction(0)
@@ -391,8 +445,8 @@ class MNE:
         while m < 1:
             m *= 2
             e -= 1
-        eps_m = Fraction(1, 2 * scale)
-        eps_log2 = Fraction(1, 2 * scale * (abs(e) + 1))
+        eps_m = Fraction(1, 4 * scale)
+        eps_log2 = Fraction(1, 4 * scale * (abs(e) + 1))
         y = (m - 1) / (m + 1)
         lo_a, hi_a = MNE._atanh_bounds(y, eps_m / 2)
         lo_m, hi_m = 2 * lo_a, 2 * hi_a
@@ -409,7 +463,9 @@ class MNE:
 
         Dominio: el intervalo debe ser estrictamente positivo
         (``lo > 0``). Para un punto el ancho es <= 10**-digits;
-        ``log(1)`` es exactamente 0.
+        para un intervalo el ancho es el rango real de log sobre
+        el intervalo más 10**-digits (cada extremo aporta hasta
+        10**-digits/2). ``log(1)`` es exactamente 0.
         """
         if not isinstance(digits, int) or digits < 0:
             raise InvalidInputError("digits debe ser un entero no negativo")
@@ -417,7 +473,9 @@ class MNE:
             raise IntervalDomainError("log necesita un intervalo positivo (lo > 0)")
         lower, _ = self._log_bounds(self._lo, digits)
         _, upper = self._log_bounds(self._hi, digits)
-        return self._from_bounds(lower, upper)
+        result = self._from_bounds(lower, upper)
+        _audit_check_transcendental("log", self, result, digits)
+        return result
 
     def __eq__(self, other):
         if isinstance(other, MNE):

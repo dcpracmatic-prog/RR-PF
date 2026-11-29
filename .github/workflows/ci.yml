@@ -31,6 +31,18 @@ jobs:
       - name: Run pytest
         run: pytest -q
 
+      - name: Builds are byte-deterministic
+        if: matrix.python-version == '3.12'
+        run: |
+          python -m pip install --upgrade build
+          export SOURCE_DATE_EPOCH=1700000000
+          rm -rf /tmp/dist-a /tmp/dist-b
+          python -m build --sdist --wheel --outdir /tmp/dist-a
+          python tools/normalize_sdist.py /tmp/dist-a/*.tar.gz
+          python -m build --sdist --wheel --outdir /tmp/dist-b
+          python tools/normalize_sdist.py /tmp/dist-b/*.tar.gz
+          diff <(cd /tmp/dist-a && sha256sum *) <(cd /tmp/dist-b && sha256sum *)
+
   lean:
     name: lake build + axiom audit (Lean v4.14.0)
     runs-on: ubuntu-latest
@@ -87,6 +99,7 @@ jobs:
           python -m pip install --upgrade build
           export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           python -m build
+          python tools/normalize_sdist.py dist/*.tar.gz
           python tools/generate_sbom.py --out dist/sbom.json
 
       - name: Upload dist as artifact (wheel, sdist, SBOM)

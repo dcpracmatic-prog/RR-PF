@@ -12,18 +12,27 @@ Lo que ofrece, y lo que *no* promete:
   referencia y la librería comparten una fórmula, un error en esa
   fórmula no se detectaría aquí; por eso los certificados de ``sqrt``
   se verifican por la *propiedad* que define la raíz (``lo² <= v <=
-  hi²``), no re-ejecutando la implementación.
+  hi²``), no re-ejecutando la implementación. Para ``exp`` y ``log``
+  la referencia es ``decimal.Decimal`` (``exp``/``ln`` con redondeo
+  correcto, implementación distinta de la serie de Taylor en
+  ``Fraction``), con la precisión ajustada a la magnitud del
+  resultado para que su error quede muy por debajo de la tolerancia.
 - Certificados (``Certificate``): un objeto con las entradas exactas,
   la salida exacta, la regla usada y la versión. Un tercero puede
   verificarlo con :func:`verify_certificate` sin confiar en la
-  librería: solo necesita ``Fraction``.
+  librería: solo necesita ``Fraction``. La verificación comprueba la
+  matemática, que la versión sea la de esta librería y que la regla
+  sea una de las que emite la librería para esa operación; un
+  certificado con la regla o la versión manipuladas no verifica.
 - Generadores con semilla: :func:`generate_interval_cases` y
   :func:`generate_csr_cases` producen siempre los mismos casos para
   la misma semilla, y el manifiesto que los acompaña registra qué se
   ejecutó. Sin semilla no hay auditoría reproducible.
 - Modo audit: :func:`audit_mode` ejecuta cada operación dos veces
   (implementación normal + referencia) y levanta ``AssertionError``
-  ante cualquier discrepancia. Lento a propósito.
+  ante cualquier discrepancia. Cubre ``add``/``sub``/``mul``/``div``,
+  ``neg``, ``sqrt``, ``exp``, ``log``, ``matvec`` y ``spmm``. Lento
+  a propósito.
 - ``run_audit``: ejecuta las comprobaciones del auditor externo con
   un solo comando y devuelve un informe con la semilla.
 
@@ -40,11 +49,13 @@ import contextlib
 import json
 import random
 from dataclasses import asdict, dataclass
+from decimal import Decimal, localcontext
 from fractions import Fraction
 
 from . import __version__ as _VERSION
 from . import core as _core
 from .core import MNE
+from .errors import InvalidInputError
 from .oracle import ExactCSR, exact
 
 __all__ = [
@@ -146,6 +157,124 @@ def _check_matvec_dense(csr: ExactCSR, xs, y) -> None:
         )
 
 
+def _reference_unary_op(op, a: MNE):
+    """Cotas del resultado de una operación unaria, solo con Fraction."""
+    alo, ahi = a._lo, a._hi
+    if op == "neg":
+        return -ahi, -alo
+    raise ValueError(f"operación unaria desconocida para la referencia: {op!r}")
+
+
+def _check_unary_op(op, a: MNE, result: MNE) -> None:
+    """Compara el resultado de una operación unaria con la referencia."""
+    lo, hi = _reference_unary_op(op, a)
+    rlo, rhi = result.bounds()
+    if (rlo, rhi) != (lo, hi):
+        raise AssertionError(
+            f"audit: {op} discrepa: MNE dio [{rlo}, {rhi}], "
+            f"referencia [{lo}, {hi}] para a=[{a._lo}, {a._hi}]"
+        )
+
+
+def _check_sqrt(a: MNE, result: MNE) -> None:
+    """Verifica una raíz por su propiedad definitoria (no re-ejecutando).
+
+    La salida debe encerrar la raíz verdadera del intervalo de
+    entrada: lo_out >= 0, lo_out² <= lo_in y hi_out² >= hi_in. Sin
+    la condición lo_out >= 0, una raíz negativa pasaría la
+    comprobación de cuadrados.
+    """
+    lo_in, hi_in = a.bounds()
+    lo_out, hi_out = result.bounds()
+    if lo_out < 0 or lo_out * lo_out > lo_in or hi_out * hi_out < hi_in:
+        raise AssertionError(
+            f"audit: sqrt discrepa: [{lo_out}, {hi_out}] no encierra "
+            f"la raíz de [{lo_in}, {hi_in}]"
+        )
+
+
+def _decimal_fraction(value: Fraction, prec: int) -> Decimal:
+    """Fraction -> Decimal con redondeo correcto a ``prec`` dígitos.
+
+    ``Decimal(Fraction)`` no existe en este Python, así que se divide
+    numerador entre denominador dentro del contexto: la división
+    Decimal es correctamente redondeada.
+    """
+    with localcontext() as ctx:
+        ctx.prec = prec
+        return Decimal(value.numerator) / Decimal(value.denominator)
+
+
+def _check_transcendental(kind, a: MNE, result: MNE, digits: int) -> None:
+    """Verifica ``exp``/``log`` contra Decimal (oráculo independiente).
+
+    ``Decimal.exp``/``ln`` están correctamente redondeados y son una
+    implementación distinta de la serie de Taylor en ``Fraction`` de
+    ``core.py``. La precisión se ajusta a la magnitud del resultado:
+    el error absoluto del oráculo queda <= 10**-(digits+20), muy por
+    debajo de la tolerancia (10**-(digits+3)), así que un enclosure
+    correcto nunca falla la comprobación y uno groseramente malo
+    siempre la falla. También se comprueba el ancho: para un punto
+    <= 10**-digits; para un intervalo, el rango real más
+    10**-digits (cada extremo aporta hasta 10**-digits de error).
+    """
+    lo_in, hi_in = a.bounds()
+    lo_out, hi_out = result.bounds()
+    if kind == "exp":
+        mag = max(0, int(float(hi_in) * 0.4343) + 1) if hi_in > 0 else 0
+        prec = digits + 30 + mag
+    else:
+        prec = digits + 30
+    tol = Fraction(1, 10 ** (digits + 3))
+    with localcontext() as ctx:
+        ctx.prec = prec
+        if kind == "exp":
+            d_lo = _decimal_fraction(lo_in, prec).exp()
+            d_hi = _decimal_fraction(hi_in, prec).exp()
+        else:
+            d_lo = _decimal_fraction(lo_in, prec).ln()
+            d_hi = _decimal_fraction(hi_in, prec).ln()
+    flo, fhi = Fraction(d_lo), Fraction(d_hi)
+    if lo_out - tol > flo or fhi > hi_out + tol:
+        raise AssertionError(
+            f"audit: {kind} discrepa: [{lo_out}, {hi_out}] no contiene "
+            f"[{flo}, {fhi}] (oráculo Decimal) para [{lo_in}, {hi_in}]"
+        )
+    budget = Fraction(1, 10 ** digits)
+    if lo_in == hi_in:
+        if hi_out - lo_out > budget + 2 * tol:
+            raise AssertionError(
+                f"audit: {kind} discrepa: ancho {hi_out - lo_out} > "
+                f"10**-{digits} para el punto [{lo_in}, {hi_in}]"
+            )
+    elif hi_out - lo_out > (fhi - flo) + budget + 2 * tol:
+        raise AssertionError(
+            f"audit: {kind} discrepa: ancho {hi_out - lo_out} > rango "
+            f"real + 10**-{digits} para [{lo_in}, {hi_in}]"
+        )
+
+
+def _check_spmm_dense(csr: ExactCSR, rows, Y) -> None:
+    """Comprueba un ``spmm`` contra el producto denso exacto."""
+    dense = _dense_from_csr(csr)
+    ncols = csr.shape[1]
+    K = len(rows[0]) if rows else 0
+    expected = []
+    for i in range(csr.shape[0]):
+        acc = [Fraction(0)] * K
+        for k in range(ncols):
+            a = dense[i][k]
+            if a:
+                brow = rows[k]
+                for j in range(K):
+                    acc[j] += a * brow[j]
+        expected.append(acc)
+    if [list(row) for row in Y] != expected:
+        raise AssertionError(
+            f"audit: spmm discrepa: CSR dio {Y}, referencia densa {expected}"
+        )
+
+
 # ---------------------------------------------------------------------------
 # Modo audit: doble ejecución en uso real
 # ---------------------------------------------------------------------------
@@ -154,10 +283,11 @@ def _check_matvec_dense(csr: ExactCSR, xs, y) -> None:
 def audit_mode(enabled=True):
     """Activa la auto-verificación durante el bloque ``with``.
 
-    Cada operación de intervalo y cada ``matvec`` se recomputa con la
-    referencia independiente y se compara. Cualquier discrepancia
-    levanta ``AssertionError`` en el acto. Restaura el estado anterior
-    al salir, incluso si el bloque falla.
+    Cada operación de intervalo (``add``/``sub``/``mul``/``div``,
+    ``neg``, ``sqrt``, ``exp``, ``log``) y cada ``matvec`` y ``spmm``
+    se recomputa con la referencia independiente y se compara.
+    Cualquier discrepancia levanta ``AssertionError`` en el acto.
+    Restaura el estado anterior al salir, incluso si el bloque falla.
     """
     previous = _core._AUDIT_MODE
     _core._AUDIT_MODE = bool(enabled)
@@ -180,6 +310,24 @@ def disable_audit():
 # ---------------------------------------------------------------------------
 # Certificados: proof objects verificables por terceros
 # ---------------------------------------------------------------------------
+
+# Reglas que emite la librería, una por operación. Fuente única de
+# verdad: tanto ``certificate_for_mne``/``certificate_for_matvec``
+# como :func:`verify_certificate` las usan, así que un certificado
+# con la regla cambiada (por ejemplo la de ``mul`` en un ``add``)
+# no verifica.
+_RULES = {
+    "add": "cotas: lo=suma de los lo, hi=suma de los hi",
+    "sub": "cotas: lo=a.lo-b.hi, hi=a.hi-b.lo",
+    "mul": "cotas: min/max de los 4 productos de esquinas",
+    "div": "cotas: min/max de a por el recíproco de b; b sin cero",
+    "sqrt": "enclosure: lo_out^2 <= v <= hi_out^2 para todo v en la "
+            "entrada (la raíz estira intervalos cerca de 0: el ancho "
+            "de salida depende del ancho de entrada, no es 10**-digits)",
+    "matvec": "y = A @ x exacto sobre Fraction; la referencia densa "
+              "reconstruida debe dar el mismo y",
+}
+
 
 def _fmt_interval(iv: MNE) -> str:
     lo, hi = iv.bounds()
@@ -216,12 +364,34 @@ class Certificate:
 
     @classmethod
     def from_dict(cls, d):
+        # Validación estricta: un documento corrupto se rechaza con
+        # InvalidInputError, no con KeyError/TypeError crudos, y un
+        # campo con el tipo equivocado no se coacciona en silencio
+        # (por ejemplo inputs="ab" se partiría en ('a', 'b')).
+        if not isinstance(d, dict):
+            raise InvalidInputError("un certificado debe ser un dict")
+        for key in ("op", "inputs", "output", "rule", "version"):
+            if key not in d:
+                raise InvalidInputError(f"certificado sin campo {key!r}")
+        op, inputs, output, rule, version = (
+            d["op"], d["inputs"], d["output"], d["rule"], d["version"],
+        )
+        if not isinstance(op, str) or op not in _RULES:
+            raise InvalidInputError(f"operación no certificable: {op!r}")
+        if not isinstance(inputs, (list, tuple)) or not all(
+            isinstance(v, str) for v in inputs
+        ):
+            raise InvalidInputError("inputs debe ser una lista de textos")
+        if not isinstance(output, str) or not isinstance(rule, str):
+            raise InvalidInputError("output y rule deben ser texto")
+        if not isinstance(version, str):
+            raise InvalidInputError("version debe ser texto")
         return cls(
-            op=d["op"],
-            inputs=tuple(d["inputs"]),
-            output=d["output"],
-            rule=d["rule"],
-            version=d.get("version", ""),
+            op=op,
+            inputs=tuple(inputs),
+            output=output,
+            rule=rule,
+            version=version,
         )
 
     def to_json(self):
@@ -247,22 +417,14 @@ def certificate_for_mne(op, a: MNE, b: MNE | None = None, digits: int = 50) -> C
             "mul": lambda: a * b,
             "div": lambda: a / b,
         }[op]()
-        rule = {
-            "add": "cotas: lo=suma de los lo, hi=suma de los hi",
-            "sub": "cotas: lo=a.lo-b.hi, hi=a.hi-b.lo",
-            "mul": "cotas: min/max de los 4 productos de esquinas",
-            "div": "cotas: min/max de a por el recíproco de b; b sin cero",
-        }[op]
         return Certificate(op, (_fmt_interval(a), _fmt_interval(b)),
-                           _fmt_interval(result), rule)
+                           _fmt_interval(result), _RULES[op])
     if op == "sqrt":
         result = a.sqrt(digits=digits)
         return Certificate(
             op, (_fmt_interval(a), f"digits={digits}"),
             _fmt_interval(result),
-            "enclosure: lo_out^2 <= v <= hi_out^2 para todo v en la "
-            "entrada (la raíz estira intervalos cerca de 0: el ancho "
-            "de salida depende del ancho de entrada, no es 10**-digits)",
+            _RULES["sqrt"],
         )
     raise ValueError(f"operación no certificable: {op!r}")
 
@@ -281,8 +443,7 @@ def certificate_for_matvec(csr: ExactCSR, x) -> Certificate:
             f"x={[str(v) for v in xs]}",
         ),
         f"y={[str(v) for v in y]}",
-        "y = A @ x exacto sobre Fraction; la referencia densa "
-        "reconstruida debe dar el mismo y",
+        _RULES["matvec"],
     )
 
 
@@ -290,13 +451,27 @@ def verify_certificate(cert: Certificate) -> bool:
     """Re-comprueba un certificado sin confiar en la librería.
 
     Solo usa ``Fraction`` y las reglas registradas. Devuelve ``True``
-    si el certificado es correcto y ``False`` si no lo es (entradas
-    que no cuadran, salida distinta, certificado manipulado). Nunca
-    levanta por un certificado incorrecto; un certificado mal formado
-    también devuelve ``False``.
+    si el certificado es correcto y ``False`` si no lo es. Lo que se
+    comprueba, además de la matemática: que la versión sea la de
+    esta librería, que la regla sea la que la librería emite para
+    esa operación, que los inputs tengan la forma exacta que toca
+    (número de campos y, en ``sqrt``, la etiqueta ``digits=N`` con
+    N entero no negativo) y que la salida tenga la forma de
+    intervalo que toca. Un certificado con la regla, la versión o
+    los metadatos manipulados no verifica, aunque la matemática
+    cuadre. Nunca levanta por un certificado incorrecto; un
+    certificado mal formado también devuelve ``False``.
     """
     try:
+        if not isinstance(cert, Certificate):
+            return False
+        if cert.version != _VERSION or cert.op not in _RULES:
+            return False
+        if cert.rule != _RULES[cert.op]:
+            return False
         if cert.op in ("add", "sub", "mul", "div"):
+            if len(cert.inputs) != 2:
+                return False
             alo, ahi = _parse_interval(cert.inputs[0])
             blo, bhi = _parse_interval(cert.inputs[1])
             a = MNE._from_bounds(alo, ahi)
@@ -304,22 +479,39 @@ def verify_certificate(cert: Certificate) -> bool:
             lo, hi = _reference_interval_op(cert.op, a, b)
             return cert.output == f"[{lo}, {hi}]"
         if cert.op == "sqrt":
+            if len(cert.inputs) != 2:
+                return False
+            label = cert.inputs[1]
+            if not isinstance(label, str) or not label.startswith("digits="):
+                return False
+            try:
+                digits = int(label[len("digits="):])
+            except ValueError:
+                return False
+            if digits < 0:
+                return False
             lo_in, hi_in = _parse_interval(cert.inputs[0])
-            digits = int(cert.inputs[1].split("=", 1)[1])
             lo_out, hi_out = _parse_interval(cert.output)
-            if lo_out > hi_out or lo_in < 0:
+            if lo_out > hi_out or lo_in < 0 or lo_out < 0:
                 return False
             # Propiedad que define la raíz, no la implementación.
-            # No se comprueba el ancho: sqrt estira intervalos cerca
-            # de 0, así que el ancho de salida no tiene una cota
-            # simple en función del ancho de entrada. Lo que se
-            # certifica es que la salida encierra la raíz verdadera.
+            # Sin lo_out >= 0, la raíz negativa también cumpliría
+            # lo_out² <= v <= hi_out² y un certificado falso
+            # verificaría. No se comprueba el ancho: sqrt estira
+            # intervalos cerca de 0, así que el ancho de salida no
+            # tiene una cota simple en función del ancho de entrada.
+            # Lo que se certifica es que la salida encierra la raíz
+            # verdadera.
             return lo_out * lo_out <= lo_in and hi_out * hi_out >= hi_in
         if cert.op == "matvec":
+            if len(cert.inputs) != 5:
+                return False
             fields = {}
             for item in cert.inputs:
                 key, val = item.split("=", 1)
                 fields[key] = ast.literal_eval(val)
+            if set(fields) != {"shape", "indptr", "indices", "data", "x"}:
+                return False
             csr = ExactCSR(fields["shape"], fields["indptr"],
                            fields["indices"], fields["data"])
             expected = dense_matvec(_dense_from_csr(csr), fields["x"])

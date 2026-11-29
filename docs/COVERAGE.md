@@ -22,8 +22,9 @@ promete garantías formales es el overclaiming.
   añade generadores con semilla y `rr_pf.audit`.
 
 Suite actual: **139 tests** (`pytest -q`), más Hypothesis
-(7 tests property-based, casos nuevos en cada corrida) y el chequeo
-de casos Lean generados.
+(7 tests property-based, casos nuevos en cada corrida), el chequeo
+de casos Lean generados y **1 test lento** (`tests/test_slow.py`,
+saltado por defecto; `pytest --run-slow` para correrlo).
 
 ## Intervalos (`MNE`, `src/rr_pf/core.py`)
 
@@ -32,8 +33,8 @@ de casos Lean generados.
 | `__add__`, `__sub__` | sí (core, correspondencia, property) | `toBN_add`, `toBN_sub` (igualdad) | tests aleatorizados | — |
 | `__mul__` | sí (core, correspondencia, property) | `mul_hull_sound` (contención Python ⊆ Lean) | tests aleatorizados | — |
 | `__truediv__`, `__rtruediv__` | sí (core, correspondencia, property) | `div_hull_sound` (contención) | tests aleatorizados | — |
-| `sqrt` | sí (core, property; ancho `<= 10**-digits` en puntos) | `lower_le_sqrt`, `sqrt_le_upper`, `upper_sub_lower_le`, `exactRoot_sound`, `pySqrt_enclosure` + 89 casos en `Cases.lean` | tests aleatorizados + casos generados | — |
-| `exp`, `log` | sí (`test_transcendental.py`, 25 tests vs `Decimal` a 70/120 dígitos + 30 aleatorios con semilla) | **no** | — (Python solo) | — |
+| `sqrt` | sí (core, property; ancho `<= 10**-digits` en puntos) | `lower_le_sqrt`, `sqrt_le_upper`, `upper_sub_lower_le`, `exactRoot_sound`, `pySqrt_enclosure` + 36 casos en `Cases.lean` (26 `SqrtCert` + 10 `SqrtInterval`; el archivo tiene 89 teoremas en total) | tests aleatorizados + casos generados | — |
+| `exp`, `log` | sí (`test_transcendental.py`, 25 tests vs `Decimal` a 70/120 dígitos + 30 aleatorios con semilla; más 1 test lento para el borde `exp(1000)` en `tests/test_slow.py`) | **no** | — (Python solo) | — |
 | `parse` | sí | `periodic_closed`, `periodic_series` (solo la forma cerrada; el regex y la inferencia de `...` son Python solo) | forma cerrada testeada; parsing no probado en Lean | — |
 | `from_float` | sí | `den_dyadic_pow_two` | testeado | — |
 | `contains` (escalar) | sí | `mem_iff` | tests aleatorizados | — |
@@ -77,9 +78,9 @@ reinterpretación silenciosa.
 
 | Pieza | Tests | Teorema Lean | Notas |
 |---|---|---|---|
-| Referencia independiente (`Fraction` sobre cotas) | sí (vía `run_audit` y modo audit) | **no** | No llama a la aritmética de `MNE` ni al camino CSR. Comparte fórmulas con la implementación en add/sub/mul/div: un error en la fórmula común no lo detectaría; por eso `sqrt` se verifica por propiedad (`lo² <= v <= hi²`). |
-| Certificados (`Certificate`) | sí (round-trip, manipulado → `False`, JSONL + replay) | **no** | Verificables por terceros con solo `Fraction`. `exp`/`log` aún no tienen certificado. |
-| Modo `audit_mode` | sí (incl. referencia manipulada → `AssertionError`) | **no** | Doble ejecución; lento a propósito. |
+| Referencia independiente (`Fraction` sobre cotas) | sí (vía `run_audit` y modo audit) | **no** | No llama a la aritmética de `MNE` ni al camino CSR. Comparte fórmulas con la implementación en add/sub/mul/div: un error en la fórmula común no lo detectaría; por eso `sqrt` se verifica por propiedad (`lo² <= v <= hi²`, con `lo_out >= 0`) y `exp`/`log` contra `Decimal` (oráculo independiente, precisión ajustada a la magnitud). |
+| Certificados (`Certificate`) | sí (round-trip, manipulado → `False`, JSONL + replay) | **no** | Verificables por terceros con solo `Fraction`. `exp`/`log` aún no tienen certificado. `verify_certificate` comprueba además versión, regla e inputs (ver `docs/COVERAGE.md` y `CHANGELOG.md` 3.1.2). |
+| Modo `audit_mode` | sí (incl. referencia manipulada → `AssertionError`) | **no** | Doble ejecución; lento a propósito. Cubre `add`/`sub`/`mul`/`div`, `neg`, `sqrt`, `exp`, `log`, `matvec` y `spmm`. |
 | Generadores con semilla | sí (misma semilla → mismos casos) | **no** | `generate_interval_cases`, `generate_csr_cases`; el manifiesto lleva semilla y versión. |
 | `run_audit` | sí (informe reproducible, `failed == []`) | **no** | Un comando para rerunear las comprobaciones del auditor. |
 | CLI `rr-pf verify/audit/version` | sí (códigos de salida 0/1/2) | **no** | Solo lee y reporta; no escribe nada. |
@@ -117,7 +118,8 @@ mutante por nombre.
   3 y 4, `__sub__` 4), argumentos de `_audit_check` bajo
   `audit_mode` (18), validación de `digits` en `exp`/`log` (6),
   `__eq__` (2) y `__str__` (2).
-  Los 130 restantes son equivalentes, clasificados así:
+  Los 130 restantes se clasifican así (129 equivalentes y 1
+  cubierto por el test lento):
   - *Mensajes de error (58):* solo cambia el texto del mensaje o
     lo pone en `None`. El mensaje no es API; los tests comprueban
     el tipo de excepción.
@@ -142,12 +144,35 @@ mutante por nombre.
   - *Rama defensiva muerta (3):* el `lo <= 0` de `_exp_bounds`
     (clamp a 0) no puede ejecutarse: `eps0 <= 1/4` siempre y el
     total es `>= exp(-1/2) > 0,6`, así que `total - eps0 > 0`.
-  - *Borde no testeable (1):* `_exp_bounds` con `|x| == 1000`
-    (`>` → `>=`). Distinguirlo exige calcular `exp(1000)`,
-    que tarda más de 5 minutos (denominadores que se duplican
-    en cada cuadrado); no hay test que lo cubra a coste
-    razonable y se deja documentado aquí en vez de fingir
-    cobertura.
+  - *Borde cubierto por test lento (1):* `_exp_bounds` con
+    `|x| == 1000` (`>` → `>=`). Se decía no testeable porque
+    `MNE(1000).exp(digits=0)` tarda minutos; Arturo ordenó
+    cubrirlo igual: `tests/test_slow.py` lo cubre
+    (`test_exp_1000_borde_de_la_guarda`, marcado `slow`, saltado
+    por defecto, `pytest --run-slow`). Medido: 682 s (11m22s)
+    en la corrida que pasa, 792 s con la máquina más cargada,
+    559,63 s (9m19s) en la re-corrida tras partir los
+    presupuestos de exp/log a la mitad (el test sigue pasando:
+    el cambio no rompió el ancho <= 1).
+    Por qué tarda: la reducción de rango hace m = 11 cuadrados;
+    la serie de Taylor es 0,01 s (218 términos), pero cada
+    cuadrado duplica los denominadores (4.422 bits antes de
+    cuadrar, 9.054.209 bits al final, ~2,7 millones de dígitos
+    decimales por entero) y el coste por cuadrado se multiplica
+    por ~3,8 cada vez (0,29 s, 1,01 s, 3,21 s, 11,87 s, 47,33 s,
+    176,68 s; el último cuadrado es el 73% del total). Además
+    `exp()` calcula `_exp_bounds` dos veces (lo y hi del punto)
+    y el `hi - lo` del assert de ancho cuesta otros ~168 s
+    (dos multiplicaciones de 9M bits + mcd). El killer está
+    probado a mano: con `>= 1000` el test falla en 1 s con
+    `InvalidInputError`. Ojo para el oráculo: el enclosure mide
+    <= 1 de ancho absoluto pero exp(1000) es ~1,97e434, así que
+    el Decimal necesita prec >= 500 (con prec=60 el test falló
+    aunque el enclosure era correcto: el Decimal se equivoca en
+    ~1e374 absoluto); el test usa prec 500 y 600 y comprueba
+    que coinciden hasta 1e-50. Y no comparar Fraction con
+    Decimal directamente: esa conversión es cuadrática y tarda
+    muchísimo; se pasa el Decimal a Fraction primero.
   - *Cuelgue (1):* `parse__mutmut_60` (`i -= 1` → `i = 1`).
     Solo se distingue con una entrada que lo deja en bucle
     infinito (`"1.33..."`); con los tests nuevos pasa a
@@ -158,25 +183,91 @@ mutante por nombre.
   muertos (80,7%), 128 supervivientes, 15 timed out;
   `oracle.py` 292/404 muertos (72,3%), 112 supervivientes,
   0 timed out. Los 15 timed out son todos de `core.py`: `parse`
-  60 (el cuelgue de arriba) y 14 mutantes de `_exp_bounds`,
-  `_atanh_bounds` y `_log_bounds` que hacen el cálculo
-  extremadamente lento (bucles de Taylor/atanh con el criterio
-  de parada debilitado); mutmut los detecta por tiempo, no
-  sobreviven. Los 128 supervivientes de `core.py` son los 130
-  clasificados arriba menos 2: `parse` 60, que pasó a timed out,
-  y `__add__` 3, que la clasificación original daba por
-  equivalente (guardas) y el test cazó: 58 de mensajes, 29 de
-  guardas, 37 de márgenes, 3 de rama muerta y el borde
-  `exp(1000)`. El superviviente extra frente a la predicción
+  60 (el cuelgue de arriba) y 14 más, clasificados por su diff:
+  12 son bucles infinitos (el mutante rompe el avance del bucle:
+  `r /= 2` → `r = 2` o `r *= 2`, `k += 1` → `k = 1` o `k -= 1`,
+  `term * r / k` → `term * r * k`, `m /= 2` → `m = 2` o
+  `m *= 2`, `m *= 2` → `m /= 2`, `atanh(1/3)` → `atanh(3)`,
+  guarda de `log` `<= 0` → `< 0` que deja `log(0)` colgado en
+  `m *= 2` con `m = 0`, y el criterio de parada de Taylor
+  `2 * abs(...)` → `2 / abs(...)`); 1 converge demasiado lento
+  (`_atanh_bounds` 22: el término pasa de decaer geométrico a
+  decaer como `1/k`, así que hacen falta ~1e50 iteraciones); y 1
+  es el mismo coste del dominio caro (`_exp_bounds` 9: la guarda
+  `> 1000` → `> 1001` admite `exp(1001)`). mutmut los detecta
+  por tiempo, no sobreviven. Los 128 supervivientes de `core.py` en la tabla de mutmut son los 130 clasificados arriba menos 2: `parse` 60, que pasó a timed out, y `__add__` 3, que la clasificación original daba por equivalente (guardas) y el test cazó. De esos 128, 127 son equivalentes (58 de mensajes, 29 de guardas, 37 de márgenes, 3 de rama muerta) y 1 —el borde `exp(1000)`— tiene killer explícito en `tests/test_slow.py`, pero mutmut lo cuenta como survived porque salta los tests lentos. El superviviente extra frente a la predicción
   (54 muertos en vez de 53) fue `__add__` 3 (`or True`: nunca
   envuelve el operando, así que `MNE(1) + 2` rompe).
+- Re-corrida tras los arreglos de la validación adversaria
+  (2026-11-29, 1.261 mutantes, 4,09 mut/s): **987 muertos
+  (78,3%), 256 supervivientes (20,3%), 18 timed out (1,4%), 0
+  sin comprobar.** Por archivo: `core.py` 668/826 muertos
+  (80,9%), 140 supervivientes, 18 timed out; `oracle.py`
+  319/435 muertos (73,3%), 116 supervivientes, 0 timed out.
+  Frente a la corrida anterior: +115 mutantes (el código nuevo
+  de los arreglos), +96 muertos, +16 supervivientes, +3 timed
+  out. Los 256 supervivientes están todos clasificados: se
+  revisaron 209 diffs uno por uno en las funciones tocadas por
+  los arreglos (primera re-corrida, 261 supervivientes) y los
+  timeouts; los 52 restantes viven en funciones no tocadas
+  (`parse`, `__truediv__`, `_atanh_bounds`,
+  `assert_within_bounds`, `_from_bounds`, `_sqrt_bounds`,
+  `_is_square`, `__sub__`, `kahan_sum`, `matvec`, `__add__`,
+  `__mul__`) y conservan la clasificación de la corrida
+  anterior (mensajes, guardas, márgenes).
+  **5 eran reales y se mataron con tests nuevos en
+  `tests/test_validation_fixes.py`** (cada uno verificado a
+  mano: el test pasa en limpio y falla con el mutante
+  aplicado): `ExactCSR.__init__` 24 (`or` → `and`: la forma
+  (5, -3) se aceptaba), 80 (`indptr[1:]` → `indptr[2:]`:
+  indptr (0, 2, 1, 3) se aceptaba), 87 (`or` → `and`:
+  desajuste de longitud de un solo lado se aceptaba);
+  `MNE.from_dict` 31 (`or` → `and`: una sola cota no-texto se
+  colaba); `MNE._exp_bounds` 39 (`bound` con `or True`: para
+  valores negativos eps0 se multiplica por 3**|x| y el ancho
+  de `exp(-10)` con digits=0 pasa de 4,9e-7 a ~1,8e28,
+  presupuesto 1; los tests de ancho solo cubrían valores
+  positivos). Un sexto, `ExactCSR.__init__` 97 (`j < ncols` →
+  `j <= ncols`: el índice de columna igual a ncols se
+  colaba), no estaba en esa lista: en la primera re-corrida lo
+  mató un caso aleatorio de Hypothesis (`test_property.py`
+  genera índices al azar) y en la segunda sobrevivió; se le
+  añadió un killer determinista y la tercera corrida lo da por
+  muerto. En total, 6 tests nuevos (8 casos) en
+  `tests/test_validation_fixes.py`.
+  El resto es equivalente: mensajes de error (la gran mayoría:
+  `exact`, `_as_index`, `from_json`, `to_json`, `spmm`,
+  `check_bounds`, `from_dict`, `__init__`); guardas redundantes
+  (`exp` 12 y `_exp_bounds` 9: las dos guardas `> 1000` se
+  respaldan; `log` 29/37/38: el argumento `kind` solo cambia el
+  texto del error, la rama else es ln); márgenes con holgura
+  medidos (9 mutantes de `_exp_bounds`: 22/23/24/25/44/52/57/
+  73/75; peor ancho 0,50 del presupuesto y cero fallos de
+  contención en una rejilla de 44 puntos de `exp` y 36 de `log`
+  contra Decimal; `_log_bounds` todos equivalentes por álgebra
+  o más estrictos); defecto más estricto (`exp`/`log` 1:
+  digits 50 → 51); colisiones de hash legales (`__hash__` 3);
+  y 3 con killer explícito en el test lento (`_exp_bounds` 8,
+  `exp` 11 y 14: la guarda `>= 1000`; mutmut los cuenta
+  supervivientes porque salta los lentos). Los 18 timed out son
+  todos de `core.py`: 14 bucles infinitos (criterio invertido
+  `2 *` → `2 /` o avance roto: `parse` 60, `_exp_bounds`
+  27/28/69/81, `_atanh_bounds` 7/15/16, `_log_bounds`
+  15/16/24/50/74, `log` 9), 2 convergencias demasiado lentas
+  (`_atanh_bounds` 20/22: el término decae como `1/k`) y 2
+  reales pero lentos (`exp` 9/15: pierden el pre-chequeo rápido
+  y calculan `exp(999)` durante minutos; el test de rechazo
+  rápido existe, mutmut los detecta por tiempo). Nota: la
+  clasificación killed/timeout depende un poco del tiempo de la
+  máquina: `_atanh_bounds` 7 salió killed en una corrida y
+  timeout en la siguiente, sin tocar el código.
 
 ## Distribución
 
 | Pieza | Estado |
 |---|---|
 | Versionado semántico + `CHANGELOG.md` | sí; 3.1.2 es el fix del bug CSR (3.1.1 lo llevaba y debió ser 3.1.2). |
-| Builds deterministas | sí; `SOURCE_DATE_EPOCH` desde el commit del tag en `ci.yml`. |
+| Builds deterministas | sí; wheel determinista con `SOURCE_DATE_EPOCH` desde el commit del tag en `ci.yml`; sdist normalizado con `tools/normalize_sdist.py` (mtimes de miembros, uid/gid y header gzip a `SOURCE_DATE_EPOCH`); dos builds dan el mismo sha256 en wheel y sdist, verificado. |
 | SBOM | sí; `tools/generate_sbom.py` (CycloneDX 1.6, sin timestamps, determinista byte a byte, testeado). Se sube como artefacto en el release. |
 | Provenance SLSA | **configurado, sin verificar**: `.github/workflows/slsa.yml` corre por primera vez en el tag `v3.1.2`. Si falla ahí, el release a PyPI no se ve afectado (workflow separado) y el fallo queda visible en Actions. No afirmar que existe attestation hasta verlo correr. |
 | `py.typed` + type hints | sí, en la API pública. |
