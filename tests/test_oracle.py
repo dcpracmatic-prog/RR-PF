@@ -86,6 +86,23 @@ def test_validacion_csr():
         ExactCSR((1, 1), [0, 1], [0], ["1"]).matvec([1, 2])  # x de longitud errada
 
 
+def test_validacion_csr_rechaza_indices_no_enteros():
+    # Regresión 3.1.2 (auditoría externa): en 3.1.1 los índices se
+    # construían con int(), que truncaba 0.9 a 0 y 1.9 a 1 sin error,
+    # así que ExactCSR((1, 2), [0, 1], [0.9], [5]) multiplicaba la
+    # columna 0 en silencio. Un índice no entero debe rechazarse.
+    from rr_pf import CSRValidationError
+
+    with pytest.raises(CSRValidationError):
+        ExactCSR((1, 2), [0, 1], [0.9], [5])
+    with pytest.raises(CSRValidationError):
+        ExactCSR((2, 2), [0, 1.9, 2], [0, 1], [1, 1])
+    with pytest.raises(CSRValidationError):
+        ExactCSR((2.9, 2), [0, 1, 2], [0, 1], [1, 1])
+    with pytest.raises(CSRValidationError):
+        ExactCSR((1, 2), [0, 1], [True], [1])
+
+
 def test_resultado_coincide_con_mne_intervalos():
     """MNE interval arithmetic must enclose the exact oracle result."""
     A = ExactCSR.from_dense([["1/3", 0, "2"], [0, "0.1", "1/7"]])
@@ -173,6 +190,10 @@ def test_spmm_vacio():
     Z = ExactCSR.from_dense([[0, 0], [0, 0]])
     assert Z.spmm([[1, 2], [3, 4]]) == [[0, 0], [0, 0]]
     assert ExactCSR.from_dense([]).spmm([]) == []
+    # Matriz con filas pero 0 columnas: cada fila es [] (K=0), no [0].
+    # Un mutante que ponía K=1 aquí devolvía [[0], [0]] y pasaba
+    # desapercibido porque el caso (0, 0) no distingue K.
+    assert ExactCSR((2, 0), [0, 0, 0], [], []).spmm([]) == [[], []]
 
 
 def test_spmm_validacion_y_float_en_b():
@@ -205,9 +226,35 @@ def test_check_bounds_float_binario_y_nan():
     # float se lee como valor binario: Fraction(0.1) - 1/10 ~ 5.55e-18
     assert check_bounds([[0.1]], expected, Fraction(1, 10**18)) != []
     assert check_bounds([[0.1]], expected, Fraction(1, 10**17)) == []
-    # NaN no tiene error finito: se marca con error None
+    # NaN no tiene error finito: se marca con error None, y el resto
+    # de campos del Violation siguen siendo los reales (fila, columna,
+    # aproximación y esperado). Un mutante que ponía None en uno de
+    # esos campos pasaba porque el test solo miraba error.
     nan = check_bounds([[float("nan")]], expected, 1)
-    assert len(nan) == 1 and nan[0].error is None
+    assert len(nan) == 1
+    v = nan[0]
+    assert (v.row, v.col, v.error) == (0, 0, None)
+    assert v.approx is not None and v.approx != v.approx  # NaN
+    assert v.expected == Fraction(1, 10)
+    # Un NaN no corta la fila: la siguiente violación también se reporta.
+    two = check_bounds(
+        [[float("nan"), "0.5000000000001"]],
+        [[Fraction(1, 10), Fraction(0)]], "1/2")
+    assert len(two) == 2
+    assert (two[0].row, two[0].col) == (0, 0)
+    assert (two[1].row, two[1].col) == (0, 1)
+    assert two[1].approx == "0.5000000000001"
+    assert two[1].expected == Fraction(0)
+    assert two[1].error == Fraction("0.5000000000001")
+
+
+def test_check_bounds_violation_con_campos_completos():
+    bad = check_bounds([["0.5000000000001"]], [[Fraction(0)]], "1/2")
+    assert len(bad) == 1
+    v = bad[0]
+    assert (v.row, v.col) == (0, 0)
+    assert v.approx == "0.5000000000001"
+    assert v.expected == Fraction(0)
 
 
 # ---------- mutants the oracle catches -----------------------------------

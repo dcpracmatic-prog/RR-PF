@@ -1,0 +1,52 @@
+# SLSA provenance for release artifacts (SLSA 3, generic generator).
+#
+# Runs on every v* tag, after the tests pass. It hashes the files
+# built by the `publish` job in ci.yml and asks the SLSA generator
+# for a signed provenance attestation, uploaded as a release asset.
+# The provenance covers the wheel/sdist by their SHA-256, so a
+# consumer can check that the PyPI files are the ones this repo
+# built from this tag.
+#
+# NOTE: this workflow has not run yet — it will run for the first
+# time on the v3.1.2 tag. If it fails there, the release to PyPI in
+# ci.yml is unaffected (separate workflow), and the failure is
+# visible in Actions before anyone relies on the attestation.
+name: SLSA provenance
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      hashes: ${{ steps.hash.outputs.hashes }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build sdist and wheel (same command as ci.yml)
+        run: |
+          python -m pip install --upgrade build
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          python -m build
+      - name: Hash subjects
+        id: hash
+        run: |
+          echo "hashes=$(sha256sum dist/* | base64 -w0)" >> "$GITHUB_OUTPUT"
+
+  provenance:
+    needs: [build]
+    permissions:
+      actions: read
+      id-token: write
+      contents: write
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.0.0
+    with:
+      base64-subjects: "${{ needs.build.outputs.hashes }}"
+      upload-assets: true

@@ -34,12 +34,18 @@ MNE.parse("0.[142857]")         # 1/7
 MNE.parse("-0.25")              # -1/4
 MNE(Fraction(4, 9)).sqrt()      # 2/3
 MNE.from_float(0.1)             # exact binary value of the float
+MNE(1).exp()                    # e, enclosed to 10**-50
+MNE(2).log()                    # ln 2, enclosed to 10**-50
 ```
 
 `MNE(0.1)` is the decimal `1/10`, by documented rule.
 `MNE.from_float(0.1)` is the binary value `3602879701896397/36028797018963968`.
 
 Division by an interval that contains 0 raises `ZeroDivisionError`.
+`log` needs a strictly positive interval; `exp` and `log` enclose
+to `10**-digits` (default 50) for a point. There are no
+trigonometric functions: see [`docs/COVERAGE.md`](docs/COVERAGE.md)
+for why, and `mpmath.iv` as the alternative.
 
 ## Oracle
 
@@ -74,6 +80,37 @@ and `Quot.sound`.
 whether it is proven in Lean, only tested in Python, or out of scope, and in
 which direction it holds (equality or containment).
 
+## Audit
+
+`rr_pf.audit` is the continuous-audit side of the library: an
+independent `Fraction` reference, verifiable certificates, seeded
+case generators, and a self-checking mode. Nothing here is
+required; `import rr_pf` stays simple.
+
+```python
+from rr_pf.audit import audit_mode, certificate_for_mne, run_audit
+
+run_audit(seed=20261129, n=100)["failed"]  # [] means everything passed
+
+with audit_mode():      # every op runs twice (normal + reference)
+    MNE(1, Fraction(1, 10)) + MNE(2)
+
+cert = certificate_for_mne("mul", MNE(3), MNE(Fraction(1, 7)))
+cert.to_json()           # a third party can verify it with Fraction only
+```
+
+From the command line (no code needed):
+
+```bash
+rr-pf audit --seed 20261129        # JSON report, exit 1 on any failure
+rr-pf verify ops.jsonl             # replay a JSONL log of certificates
+```
+
+[`docs/COVERAGE.md`](docs/COVERAGE.md) states, for every public
+function, whether it is tested, proven in Lean, only inspected, or
+covered by the external audit — including what is *not* covered.
+The Lean theorems cover the model, not the Python code.
+
 ## Tests
 
 ```bash
@@ -81,9 +118,10 @@ pip install ".[test]"
 pytest -q
 ```
 
-The suite has 44 tests. They cover the core arithmetic, the oracle, the
+The suite has 139 tests. They cover the core arithmetic, the oracle, the
 Lean-case generator, and a randomized correspondence check between the Python
-code and the Lean formulas (fixed seed).
+code and the Lean formulas (fixed seed), plus Hypothesis property-based
+tests, a CSR validation fuzz, certificates, the CLI, and the audit suite.
 
 The oracle test suite includes a mutant that drops small terms. A
 float-vs-float comparison misses it for some sizes; the exact oracle catches it.
@@ -97,6 +135,21 @@ lake build           # must end with "Build completed successfully"
 ```
 
 Toolchain: `leanprover/lean4:v4.14.0`, Mathlib `v4.14.0`.
+
+## When NOT to use RR-PF
+
+- **Hot numerical loops.** Exact rationals are slow: summing
+  100k terms takes ~280 ms against ~1 ms in float (see
+  `python bench.py --json bench.json`). If you need speed and a
+  small error is acceptable, use float or `mpmath`.
+- **Large dense linear algebra.** `ExactCSR` is a slow test oracle,
+  not a solver. It exists so a test can compare against an exact
+  answer on small matrices.
+- **Trigonometry.** There is no `sin`/`cos`/`tan`; use `mpmath.iv`.
+- **Unbounded or empty intervals.** They do not exist here.
+- **Anything where an approximate answer is the product.** RR-PF
+  buys certainty with time and memory (numerators grow); do not
+  pay that price where you do not need it.
 
 ## Continuous integration
 

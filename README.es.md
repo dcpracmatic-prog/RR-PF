@@ -28,12 +28,50 @@ MNE.parse("0.[142857]")         # 1/7
 MNE.parse("-0.25")              # -1/4
 MNE(Fraction(4, 9)).sqrt()      # 2/3
 MNE.from_float(0.1)             # valor binario exacto del float
+MNE(1).exp()                    # e, con enclosure de 10**-50
+MNE(2).log()                    # ln 2, con enclosure de 10**-50
 ```
 
 `MNE(0.1)` es el decimal `1/10`, por regla documentada.
 `MNE.from_float(0.1)` es el binario real: `3602879701896397/36028797018963968`.
 
 Dividir entre un intervalo que contiene al 0 lanza `ZeroDivisionError`.
+`log` necesita un intervalo estrictamente positivo. No hay funciones
+trigonométricas: ver [`docs/COVERAGE.md`](docs/COVERAGE.md) para el porqué
+y `mpmath.iv` como alternativa.
+
+## Auditoría
+
+`rr_pf.audit` es el lado de auditoría continua: referencia independiente
+en `Fraction`, certificados verificables por terceros, generadores con
+semilla y modo de auto-verificación. Desde la terminal, sin escribir código:
+
+```bash
+rr-pf audit --seed 20261129        # informe JSON, sale 1 si algo falla
+rr-pf verify ops.jsonl             # re-ejecuta un log JSONL de certificados
+```
+
+[`docs/COVERAGE.md`](docs/COVERAGE.md) dice, por cada función pública, si
+está testeada, probada en Lean, solo inspeccionada o cubierta por la
+auditoría externa — incluyendo lo que *no* está cubierto. Los teoremas
+Lean cubren el modelo, no el código Python.
+
+## Pruebas
+
+```bash
+pip install ".[test]"
+pytest -q
+```
+
+La suite tiene 139 pruebas. Cubren la aritmética básica, el oráculo, el
+generador de casos de Lean y una comprobación aleatoria (semilla fija) de
+correspondencia entre el código Python y las fórmulas de Lean, más tests
+property-based con Hypothesis, fuzzing de validación CSR, certificados,
+el CLI y la suite de auditoría.
+
+La suite del oráculo incluye un mutante que descarta términos pequeños. La
+comparación float contra float no lo detecta para algunos tamaños; el oráculo
+exacto sí.
 
 ## Oráculo
 
@@ -68,21 +106,6 @@ Sin `sorry`. Cada teorema depende solo de `propext`, `Classical.choice` y
 [`docs/CORRESPONDENCE.md`](docs/CORRESPONDENCE.md) indica, para cada
 afirmación, si está probada en Lean, solo probada en Python o fuera de
 alcance, y en qué dirección se cumple (igualdad o contención).
-
-## Pruebas
-
-```bash
-pip install ".[test]"
-pytest -q
-```
-
-La suite tiene 44 pruebas. Cubren la aritmética básica, el oráculo, el
-generador de casos de Lean y una comprobación aleatoria (semilla fija) de
-correspondencia entre el código Python y las fórmulas de Lean.
-
-La suite del oráculo incluye un mutante que descarta términos pequeños. La
-comparación float contra float no lo detecta para algunos tamaños; el oráculo
-exacto sí.
 
 ## Build de Lean
 

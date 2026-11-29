@@ -1,0 +1,7 @@
+"""Marker file: this package ships inline type hints (PEP 561).
+
+Type checkers should use the annotations in the source. The hints
+cover the public API (MNE, ExactCSR, the audit module, the CLI); they
+are not a proof of anything, and an editor flagging `MNE(1.5)` as a
+bad index is the intended behaviour, not a bug.
+"""

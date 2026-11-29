@@ -143,7 +143,7 @@ Still only tested in Python, or out of scope:
 ## 5. How to check
 
 ```bash
-pytest -q                              # Python side: 44 tests
+pytest -q                              # Python side: 139 tests
 python3 tools/export_cases.py --check  # Lean cases match the generator
 cd lean && lake build                  # Lean side, must print "Build completed successfully"
 ```
