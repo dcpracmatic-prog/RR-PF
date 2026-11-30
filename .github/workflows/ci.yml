@@ -108,6 +108,30 @@ jobs:
           mkdir -p "$RUNNER_TEMP/rr-pf-release"
           python tools/generate_sbom.py --out "$RUNNER_TEMP/rr-pf-release/sbom.cdx.json" --dist dist
 
+      - name: Test exact wheel distribution before PyPI
+        run: |
+          set -euo pipefail
+          venv="$RUNNER_TEMP/rr-pf-wheel-test"
+          python -m venv "$venv"
+          "$venv/bin/python" -m pip install --upgrade pip
+          "$venv/bin/python" -m pip install "pytest>=7" "hypothesis>=6" "jsonschema>=4" "PyYAML>=6"
+          "$venv/bin/python" -m pip install --no-deps dist/*.whl
+          EXPECTED_PREFIX="$venv" "$venv/bin/python" -c 'import os, rr_pf; p=os.path.realpath(rr_pf.__file__); root=os.path.realpath(os.environ["EXPECTED_PREFIX"]); assert os.path.commonpath([p, root]) == root, p'
+          cd "$RUNNER_TEMP"
+          "$venv/bin/python" -m pytest -q -c /dev/null -o "markers=slow: slow tests are opt-in" "$GITHUB_WORKSPACE/tests"
+
+      - name: Test exact sdist distribution before PyPI
+        run: |
+          set -euo pipefail
+          venv="$RUNNER_TEMP/rr-pf-sdist-test"
+          python -m venv "$venv"
+          "$venv/bin/python" -m pip install --upgrade pip
+          "$venv/bin/python" -m pip install "pytest>=7" "hypothesis>=6" "jsonschema>=4" "PyYAML>=6"
+          "$venv/bin/python" -m pip install --no-deps dist/*.tar.gz
+          EXPECTED_PREFIX="$venv" "$venv/bin/python" -c 'import os, rr_pf; p=os.path.realpath(rr_pf.__file__); root=os.path.realpath(os.environ["EXPECTED_PREFIX"]); assert os.path.commonpath([p, root]) == root, p'
+          cd "$RUNNER_TEMP"
+          "$venv/bin/python" -m pytest -q -c /dev/null -o "markers=slow: slow tests are opt-in" "$GITHUB_WORKSPACE/tests"
+
       - name: Hash the exact distributions published to PyPI
         id: hash
         run: |
