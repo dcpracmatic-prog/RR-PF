@@ -21,10 +21,12 @@ promete garantías formales es el overclaiming.
   no eran reproducibles (sin semilla registrada) — por eso 3.1.2
   añade generadores con semilla y `rr_pf.audit`.
 
-Suite actual: **139 tests** (`pytest -q`), más Hypothesis
-(7 tests property-based, casos nuevos en cada corrida), el chequeo
-de casos Lean generados y **1 test lento** (`tests/test_slow.py`,
-saltado por defecto; `pytest --run-slow` para correrlo).
+`pytest -q` se ejecuta en CI con Python 3.10 y 3.12. La suite incluye
+tests property-based de Hypothesis (casos nuevos en cada corrida), el
+chequeo de casos Lean generados y **1 test lento** (`tests/test_slow.py`,
+saltado por defecto; `pytest --run-slow` para correrlo). Las pruebas de
+distribución validan el SBOM contra el esquema oficial CycloneDX 1.6 y
+comprueban el cableado de los workflows.
 
 ## Intervalos (`MNE`, `src/rr_pf/core.py`)
 
@@ -79,11 +81,11 @@ reinterpretación silenciosa.
 | Pieza | Tests | Teorema Lean | Notas |
 |---|---|---|---|
 | Referencia independiente (`Fraction` sobre cotas) | sí (vía `run_audit` y modo audit) | **no** | No llama a la aritmética de `MNE` ni al camino CSR. Comparte fórmulas con la implementación en add/sub/mul/div: un error en la fórmula común no lo detectaría; por eso `sqrt` se verifica por propiedad (`lo² <= v <= hi²`, con `lo_out >= 0`) y `exp`/`log` contra `Decimal` (oráculo independiente, precisión ajustada a la magnitud). |
-| Certificados (`Certificate`) | sí (round-trip, manipulado → `False`, JSONL + replay) | **no** | Verificables por terceros con solo `Fraction`. `exp`/`log` aún no tienen certificado. `verify_certificate` comprueba además versión, regla e inputs (ver `docs/COVERAGE.md` y `CHANGELOG.md` 3.1.2). |
+| Certificados (`Certificate`) | sí (round-trip, manipulado → `False`, JSONL + replay, dimensiones adversarias) | **no** | Verificables por terceros con solo `Fraction`. `exp`/`log` aún no tienen certificado. `verify_certificate` comprueba versión, regla e inputs; `matvec` verifica en CSR disperso y valida la longitud del vector antes de calcular, sin asignación densa basada en dimensiones no confiables. |
 | Modo `audit_mode` | sí (incl. referencia manipulada → `AssertionError`) | **no** | Doble ejecución; lento a propósito. Cubre `add`/`sub`/`mul`/`div`, `neg`, `sqrt`, `exp`, `log`, `matvec` y `spmm`. |
-| Generadores con semilla | sí (misma semilla → mismos casos) | **no** | `generate_interval_cases`, `generate_csr_cases`; el manifiesto lleva semilla y versión. |
+| Generadores con semilla | sí (misma semilla → mismos casos, `n <= 0` rechazado) | **no** | `generate_interval_cases`, `generate_csr_cases`; el manifiesto lleva semilla y versión. `max_rows` y `max_cols` validan límites no negativos. |
 | `run_audit` | sí (informe reproducible, `failed == []`) | **no** | Un comando para rerunear las comprobaciones del auditor. |
-| CLI `rr-pf verify/audit/version` | sí (códigos de salida 0/1/2) | **no** | Solo lee y reporta; no escribe nada. |
+| CLI `rr-pf verify/audit/version` | sí (códigos de salida 0/1/2; `audit --n 0` y negativos rechazados por argparse) | **no** | Solo lee y reporta; una auditoría no puede completar con cero casos. |
 | `rr_pf.testing` (`assert_interval_contains`, `assert_interval_within`) | sí | **no** | Helpers para tests de consumidores; levantan `AssertionError` con el detalle. |
 
 ## Mutation testing (3.1.2, 2026-11-29)
@@ -268,8 +270,8 @@ mutante por nombre.
 |---|---|
 | Versionado semántico + `CHANGELOG.md` | sí; 3.1.2 es el fix del bug CSR (3.1.1 lo llevaba y debió ser 3.1.2). |
 | Builds deterministas | sí; wheel determinista con `SOURCE_DATE_EPOCH` desde el commit del tag en `ci.yml`; sdist normalizado con `tools/normalize_sdist.py` (mtimes de miembros, uid/gid y header gzip a `SOURCE_DATE_EPOCH`); dos builds dan el mismo sha256 en wheel y sdist, verificado. |
-| SBOM | sí; `tools/generate_sbom.py` (CycloneDX 1.6, sin timestamps, determinista byte a byte, testeado). Se sube como artefacto en el release. |
-| Provenance SLSA | **configurado, sin verificar**: `.github/workflows/slsa.yml` corre por primera vez en el tag `v3.1.2`. Si falla ahí, el release a PyPI no se ve afectado (workflow separado) y el fallo queda visible en Actions. No afirmar que existe attestation hasta verlo correr. |
+| SBOM | sí; `tools/generate_sbom.py` genera CycloneDX 1.6 con wheels y sdists como componentes `file`, hashes SHA-256 y sin timestamps. Se valida contra el esquema oficial guardado en `tests/schemas/`. Se sube como artefacto independiente fuera de `dist/`; PyPI recibe solo wheel y sdist. |
+| Provenance SLSA | **configurado, pendiente de primer tag**: el job reusable está en `ci.yml`, depende del job `publish` y recibe los hashes calculados sobre los mismos wheels y sdists que se publican en PyPI. Solo se ejecuta después de que ese job termina correctamente. No afirmar que existe una attestation hasta verificarla en un release etiquetado. |
 | `py.typed` + type hints | sí, en la API pública. |
 
 ## Fuera de alcance (declarado, no olvidado)
@@ -278,7 +280,7 @@ mutante por nombre.
 - `mpmath.iv` es la alternativa para trigonométricas.
 - Sin intervalo vacío ni no acotado.
 - `exp`/`log` no tienen teorema Lean ni certificado todavía.
-- La provenance SLSA no ha corrido aún.
+- La provenance SLSA no se ha validado todavía en un release con tag; el job se ejecuta después de publicar y usa los hashes de los archivos publicados.
 - El benchmark (`bench.py`) mide, no prueba: una sola corrida no
   significa nada; la mediana de 5 repeticiones con cargas fijas es
   lo que se publica.
