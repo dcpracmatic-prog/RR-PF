@@ -6,6 +6,7 @@ from pathlib import Path
 
 import jsonschema
 import yaml
+from referencing import Registry, Resource
 
 REPO = Path(__file__).resolve().parent.parent
 SCHEMA = REPO / "tests" / "schemas" / "bom-1.6.schema.json"
@@ -32,10 +33,10 @@ def test_sbom_determinista_y_valido_con_esquema_oficial(tmp_path):
     jsonschema.Draft7Validator.check_schema(schema)
     registry = jsonschema.validators.Draft7Validator(
         schema,
-        registry=__import__("referencing").Registry()
+        registry=Registry()
         .with_resource(
             "http://cyclonedx.org/schema/spdx.schema.json",
-            __import__("referencing").Resource.from_contents(
+            Resource.from_contents(
                 json.loads((SCHEMA.parent / "spdx.schema.json").read_text(encoding="utf-8"))
             ),
         )
