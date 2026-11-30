@@ -40,3 +40,11 @@ def test_cli_audit_pasa(capsys):
 def test_cli_sin_subcomando_falla():
     with pytest.raises(SystemExit):
         main([])
+
+
+
+@pytest.mark.parametrize("bad_n", ["0", "-1"])
+def test_cli_audit_rechaza_cantidad_de_casos_no_positiva(bad_n):
+    with pytest.raises(SystemExit) as exc:
+        main(["audit", "--n", bad_n])
+    assert exc.value.code == 2
