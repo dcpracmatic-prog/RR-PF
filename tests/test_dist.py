@@ -71,15 +71,26 @@ def test_workflows_yaml_validos_y_slsa_usa_hashes_publicados():
                  if s.get("name", "").startswith("Build sdist"))
     sbom = next(s for s in publish["steps"]
                 if s.get("name", "").startswith("Generate CycloneDX"))
+    wheel_test = next(s for s in publish["steps"]
+                      if s.get("name", "").startswith("Test exact wheel"))
+    sdist_test = next(s for s in publish["steps"]
+                      if s.get("name", "").startswith("Test exact sdist"))
     hash_step = next(s for s in publish["steps"]
                      if s.get("id") == "hash")
+    publish_step = next(s for s in publish["steps"]
+                        if s.get("name") == "Publish to PyPI")
     assert "SOURCE_DATE_EPOCH" in build["run"]
     assert "normalize_sdist.py" in build["run"]
     assert '--out "$RUNNER_TEMP/' in sbom["run"]
     assert "dist/sbom.json" not in sbom["run"]
     assert "sha256sum" in hash_step["run"] and "dist/*.whl" in hash_step["run"]
+    assert "pytest" in wheel_test["run"] and "dist/*.whl" in wheel_test["run"]
+    assert "pytest" in sdist_test["run"] and "dist/*.tar.gz" in sdist_test["run"]
+    assert publish["steps"].index(wheel_test) < publish["steps"].index(hash_step)
+    assert publish["steps"].index(sdist_test) < publish["steps"].index(hash_step)
+    assert publish["steps"].index(hash_step) < publish["steps"].index(publish_step)
     assert publish["outputs"]["hashes"] == "${{ steps.hash.outputs.hashes }}"
-    assert publish["steps"][-1]["with"]["packages-dir"] == "dist/"
+    assert publish_step["with"]["packages-dir"] == "dist/"
 
     provenance = ci["jobs"]["provenance"]
     assert provenance["needs"] == ["publish"]
