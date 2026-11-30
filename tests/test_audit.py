@@ -26,6 +26,7 @@ from rr_pf.audit import (
     run_audit,
     verify_certificate,
 )
+from rr_pf import InvalidInputError, __version__
 
 
 # ---------- 3.1.2 regression: strict integer indices ---------------------
@@ -192,3 +193,58 @@ def test_run_audit_pasa_y_es_reproducible():
     assert report["passed"] == report["cases_checked"] > 0
     assert report["seed"] == 20261129 and report["version"] == "3.1.2"
     assert run_audit(seed=20261129, n=30) == report
+
+
+
+def test_verify_matvec_certificate_rejects_huge_dimensions_without_dense_allocation(monkeypatch):
+    import rr_pf.audit as audit
+
+    cert = Certificate(
+        op="matvec",
+        inputs=(
+            "shape=[1, 1000000000]",
+            "indptr=[0, 0]",
+            "indices=[]",
+            "data=[]",
+            "x=[]",
+        ),
+        output="y=[]",
+        rule=audit._RULES["matvec"],
+        version=__version__,
+    )
+
+    def forbidden_dense_allocation(_csr):
+        pytest.fail("verify_certificate must not reconstruct a dense matrix")
+
+    monkeypatch.setattr(audit, "_dense_from_csr", forbidden_dense_allocation)
+    assert verify_certificate(cert) is False
+
+
+def test_verify_matvec_certificate_uses_sparse_path_for_valid_input(monkeypatch):
+    import rr_pf.audit as audit
+
+    csr = ExactCSR((1, 2), [0, 1], [1], [3])
+    cert = certificate_for_matvec(csr, [0, 4])
+
+    def forbidden_dense_allocation(_csr):
+        pytest.fail("verify_certificate must remain sparse")
+
+    monkeypatch.setattr(audit, "_dense_from_csr", forbidden_dense_allocation)
+    assert verify_certificate(cert) is True
+
+
+@pytest.mark.parametrize("bad_n", [0, -1, True, 1.5])
+def test_generators_and_run_audit_reject_empty_or_noninteger_case_counts(bad_n):
+    with pytest.raises(InvalidInputError):
+        generate_interval_cases(7, n=bad_n)
+    with pytest.raises(InvalidInputError):
+        generate_csr_cases(7, n=bad_n)
+    with pytest.raises(InvalidInputError):
+        run_audit(seed=7, n=bad_n)
+
+
+def test_csr_generator_rejects_negative_dimension_limits():
+    with pytest.raises(InvalidInputError):
+        generate_csr_cases(7, n=1, max_rows=-1)
+    with pytest.raises(InvalidInputError):
+        generate_csr_cases(7, n=1, max_cols=-1)
