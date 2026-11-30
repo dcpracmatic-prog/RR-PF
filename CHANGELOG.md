@@ -69,8 +69,7 @@ arreglados en esta misma versión, aún sin publicar:
   actual, también 13 miembros del tar (archivos generados por el
   build). `tools/normalize_sdist.py` reescribe el tar con mtimes,
   uid/gid y nombres normalizados a `SOURCE_DATE_EPOCH` y el header
-  gzip con ese mtime; `ci.yml` y `slsa.yml` lo usan, así que el
-  sdist publicado y el atestado por SLSA son el mismo archivo.
+  gzip con ese mtime; el job de publicación de `ci.yml` lo usa.
   Verificado: dos builds dan el mismo sha256 en wheel y sdist.
 - Comentario inexacto en `exact()`: `numpy.bool_` no define
   `__index__` en este NumPy; se rechaza por dtype kind `'b'`
@@ -117,12 +116,29 @@ arreglados en esta misma versión, aún sin publicar:
   informe JSON) y sección "Cuándo NO usar RR-PF" en el README.
 - `docs/COVERAGE.md`: matriz honesta función → test → teorema Lean
   → correspondencia → auditoría externa.
-- Distribución: builds con `SOURCE_DATE_EPOCH` (deterministas:
-  el wheel ya lo era; el sdist se normaliza con
-  `tools/normalize_sdist.py`, ver arriba), SBOM CycloneDX
-  (`tools/generate_sbom.py`) y provenance SLSA
-  (`.github/workflows/slsa.yml`, pendiente de verificar en el
-  primer release con tag).
+- Distribución: builds con `SOURCE_DATE_EPOCH`; SBOM CycloneDX 1.6
+  con componentes `file` y hashes, validado contra el esquema oficial
+  versionado en `tests/schemas/`; el SBOM se conserva como artefacto
+  separado fuera de `dist/`, que solo contiene wheel y sdist.
+  El job reusable de provenance SLSA vive en `ci.yml`, depende del
+  job que publica a PyPI y recibe los SHA-256 de esos mismos archivos.
+  La atestación solo se genera después de que la publicación termina bien;
+  sigue pendiente verificar el primer release etiquetado.
+
+### Correcciones de revisión del PR #6 (2026-11-30)
+
+- `verify_certificate` valida `matvec` directamente sobre CSR disperso;
+  comprueba antes la longitud del vector y no reconstruye matrices densas
+  usando dimensiones declaradas por certificados no confiables.
+- Los generadores y `run_audit` rechazan cantidades de casos no positivas;
+  el CLI convierte `--n 0` y valores negativos en errores de argumentos,
+  nunca en auditorías vacías con código de éxito.
+- El SBOM usa componentes CycloneDX `file` en `components`, sin la
+  propiedad raíz no estándar `artifacts`. La prueba valida el documento
+  contra el esquema oficial CycloneDX 1.6, sin depender de la red.
+- El job SLSA se ejecuta después del job `publish` y recibe los hashes
+  calculados sobre los wheels y sdists que se envían a PyPI. El SBOM se
+  sube por separado y nunca entra en `packages-dir: dist/`.
 
 ## [3.1.1] — 2026-11-26
 
