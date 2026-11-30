@@ -146,6 +146,26 @@ jobs:
           name: dist-${{ github.sha }}
           path: dist/
 
+      - name: Download the uploaded distribution artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-${{ github.sha }}
+          path: ${{ runner.temp }}/rr-pf-artifact-roundtrip/dist
+
+      - name: Verify artifact round-trip preserved tested distributions
+        env:
+          EXPECTED_HASHES: ${{ steps.hash.outputs.hashes }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rr-pf-artifact-roundtrip"
+          shopt -s nullglob
+          files=(dist/*.whl dist/*.tar.gz)
+          actual="$(sha256sum "${files[@]}" | base64 -w0)"
+          if [[ "$actual" != "$EXPECTED_HASHES" ]]; then
+            echo "Uploaded distribution artifact differs from tested files" >&2
+            exit 1
+          fi
+
       - name: Upload SBOM as a separate workflow artifact
         uses: actions/upload-artifact@v4
         with:
