@@ -160,14 +160,18 @@ Toolchain: `leanprover/lean4:v4.14.0`, Mathlib `v4.14.0`.
 `.github/workflows/ci.yml` runs `pytest` on Python and `lake build` on Lean,
 checks the axiom list of the key theorems, and checks that the generated Lean
 cases are up to date.
-- The `publish` job runs only on a `v*` tag, after the Python and Lean jobs
-  pass. It builds the sdist and wheel and publishes them to PyPI via a
-  trusted publisher (OIDC, GitHub environment `release`, which requires
-  approval). No API token is stored in this repo.
-- The CycloneDX 1.6 SBOM is generated outside `dist/` and uploaded as a
-  separate workflow artifact; PyPI receives only the wheel and sdist.
-- After the publish job succeeds, the SLSA provenance job attests the SHA-256
-  hashes computed from those same wheel and sdist files.
+- The `distribution` job runs after the Python and Lean checks on every PR
+  and push. It builds the wheel and sdist once, installs each artifact in an
+  isolated environment, and runs the test suite against the installed package.
+  It uploads those exact files as a workflow artifact.
+- The CycloneDX 1.6 SBOM is generated outside `dist/` and uploaded separately;
+  the PyPI package directory contains only the wheel and sdist.
+- On `v*` tags, `publish` downloads the already-tested artifact. It verifies
+  the downloaded files against the SHA-256 values calculated during
+  `distribution` before uploading them to PyPI via OIDC (GitHub environment
+  `release`, which requires approval). No API token is stored in this repo.
+- After PyPI publication succeeds, the SLSA provenance job attests those same
+  SHA-256 subjects; it does not rebuild the packages.
 
 To release: bump `version` in `pyproject.toml` and `__version__` in
 `src/rr_pf/__init__.py`, merge to `main`, then tag the merge commit
