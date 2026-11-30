@@ -92,6 +92,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Validate release metadata and exact tag
+        env:
+          GITHUB_REF: ${{ github.ref }}
+        run: python tools/check_release_version.py
+
       - name: Build sdist and wheel (deterministic)
         run: |
           python -m pip install --upgrade build

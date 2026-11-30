@@ -127,11 +127,21 @@ construye una vez wheel y sdist, instala cada artefacto en un entorno aislado
 y ejecuta las pruebas sobre el paquete instalado. Sube esos mismos archivos
 como artefacto de workflow.
 
+Antes de construir, CI comprueba que la versión de `pyproject.toml`,
+`rr_pf.__version__` y la primera entrada de `CHANGELOG.md` coincidan. En un
+push de tag exige el nombre exacto `vX.Y.Z` correspondiente a esa versión;
+por ejemplo, `v3.1.2`. Un tag como `v3.1.2-rc1` o `v3.1.20` falla antes de
+publicar.
+
 El SBOM CycloneDX 1.6 se genera fuera de `dist/` y se sube por separado; PyPI
-solo recibe wheel y sdist. En tags `v*`, `publish` descarga el artefacto ya
-probado y verifica que sus SHA-256 coincidan con los calculados en
-`distribution` antes de publicarlo mediante OIDC. Después de una publicación
-correcta, SLSA atestigua esos mismos hashes sin reconstruir los paquetes.
+solo recibe wheel y sdist. `publish` descarga el artefacto ya probado y verifica
+que sus SHA-256 coincidan con los calculados en `distribution` antes de
+publicarlo mediante OIDC. El job SLSA posterior sube la procedencia a GitHub
+Release; no la adjunta como atestación SLSA a cada archivo de PyPI. La atestación
+PyPI Publish que genera la acción de publicación es distinta.
+
+La configuración manual pendiente de PyPI y GitHub está en
+[`docs/PRE_RELEASE.md`](docs/PRE_RELEASE.md).
 
 ## Licencia
 

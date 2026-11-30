@@ -18,9 +18,13 @@ pip install .                 # from a clone
 pip install ".[test]"         # from a clone, with pytest
 ```
 
-Releases are published to PyPI by `.github/workflows/ci.yml` when a `v*` tag
-is pushed (trusted publishing, no API token). 3.1.0 was uploaded by hand
-before that workflow existed.
+Releases are published to PyPI by `.github/workflows/ci.yml` through Trusted
+Publishing (OIDC; no API token). A release tag must be exactly `vX.Y.Z` and
+match the version in `pyproject.toml`, `rr_pf.__version__`, and the first
+`CHANGELOG.md` entry. CI rejects inconsistent versions or tags before building.
+See [`docs/PRE_RELEASE.md`](docs/PRE_RELEASE.md) for the one-time PyPI and
+GitHub configuration checklist. 3.1.0 was uploaded by hand before that workflow
+existed.
 
 ## Usage
 
@@ -166,12 +170,15 @@ cases are up to date.
   It uploads those exact files as a workflow artifact.
 - The CycloneDX 1.6 SBOM is generated outside `dist/` and uploaded separately;
   the PyPI package directory contains only the wheel and sdist.
-- On `v*` tags, `publish` downloads the already-tested artifact. It verifies
-  the downloaded files against the SHA-256 values calculated during
-  `distribution` before uploading them to PyPI via OIDC (GitHub environment
-  `release`, which requires approval). No API token is stored in this repo.
-- After PyPI publication succeeds, the SLSA provenance job attests those same
-  SHA-256 subjects; it does not rebuild the packages.
+- On tags matching the package version exactly (`vX.Y.Z`), `publish` downloads
+  the already-tested artifact and verifies its SHA-256 values before uploading
+  to PyPI via OIDC through the GitHub environment `release`. Approval is only
+  enforced when configured in that environment; see `docs/PRE_RELEASE.md`.
+  No API token is stored in this repo.
+- The PyPI publishing action creates PyPI Publish attestations for the uploaded
+  files. The separate SLSA job uses the same verified hashes and uploads its
+  provenance to the GitHub Release; it does not attach SLSA attestations to the
+  individual PyPI files. These are distinct attestation types.
 
 To release: bump `version` in `pyproject.toml` and `__version__` in
 `src/rr_pf/__init__.py`, merge to `main`, then tag the merge commit
