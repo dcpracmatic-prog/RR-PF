@@ -170,6 +170,19 @@ jobs:
           name: dist-${{ github.sha }}
           path: dist/
 
+      - name: Verify downloaded files match the tested distribution hashes
+        env:
+          EXPECTED_HASHES: ${{ needs.distribution.outputs.hashes }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(dist/*.whl dist/*.tar.gz)
+          actual="$(sha256sum "${files[@]}" | base64 -w0)"
+          if [[ "$actual" != "$EXPECTED_HASHES" ]]; then
+            echo "Downloaded distributions differ from tested artifacts" >&2
+            exit 1
+          fi
+
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
