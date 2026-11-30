@@ -128,3 +128,11 @@ git push origin v3.1.2
 nombre público del perfil GitHub: la autoría mostrada en GitHub y la identidad
 jurídica titular del copyright no son necesariamente equivalentes. Confirma
 el titular y el año antes de editar ese aviso.
+
+## Referencias oficiales
+
+- [PyPI: añadir un Trusted Publisher a un proyecto existente](https://docs.pypi.org/trusted-publishers/adding-a-publisher/)
+- [PyPI: producir attestations](https://docs.pypi.org/attestations/producing-attestations/)
+- [PyPI: tipos y verificación de provenance](https://docs.pypi.org/using-pypi/package-security/provenance/)
+- [GitHub: revisar despliegues y aprobar entornos](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/review-deployments)
+- [GitHub: entornos de despliegue](https://docs.github.com/en/actions/concepts/workflows-and-actions/deployment-environments)
