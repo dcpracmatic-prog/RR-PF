@@ -81,6 +81,10 @@ def test_workflows_yaml_validos_y_slsa_usa_hashes_publicados():
                      if s.get("id") == "hash")
     dist_upload = next(s for s in distribution["steps"]
                        if s.get("name", "").startswith("Upload distributions"))
+    download_roundtrip = next(s for s in distribution["steps"]
+                              if s.get("name", "").startswith("Download the uploaded distribution"))
+    verify_roundtrip = next(s for s in distribution["steps"]
+                            if s.get("name", "").startswith("Verify artifact round-trip"))
     sbom_upload = next(s for s in distribution["steps"]
                        if s.get("name", "").startswith("Upload SBOM"))
 
@@ -94,6 +98,12 @@ def test_workflows_yaml_validos_y_slsa_usa_hashes_publicados():
     assert distribution["steps"].index(sdist_test) < distribution["steps"].index(hash_step)
     assert distribution["steps"].index(hash_step) < distribution["steps"].index(dist_upload)
     assert "dist-${{ github.sha }}" in dist_upload["with"]["name"]
+    assert download_roundtrip["uses"] == "actions/download-artifact@v4"
+    assert download_roundtrip["with"]["name"] == dist_upload["with"]["name"]
+    assert "sha256sum" in verify_roundtrip["run"] and "EXPECTED_HASHES" in verify_roundtrip["env"]
+    assert distribution["steps"].index(dist_upload) < distribution["steps"].index(download_roundtrip)
+    assert distribution["steps"].index(download_roundtrip) < distribution["steps"].index(verify_roundtrip)
+    assert distribution["steps"].index(verify_roundtrip) < distribution["steps"].index(sbom_upload)
     assert "sbom-${{ github.sha }}" in sbom_upload["with"]["name"]
     assert distribution["outputs"]["hashes"] == "${{ steps.hash.outputs.hashes }}"
 
