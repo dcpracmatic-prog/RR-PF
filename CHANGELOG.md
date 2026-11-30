@@ -120,10 +120,11 @@ arreglados en esta misma versión, aún sin publicar:
   con componentes `file` y hashes, validado contra el esquema oficial
   versionado en `tests/schemas/`; el SBOM se conserva como artefacto
   separado fuera de `dist/`, que solo contiene wheel y sdist.
-  El job reusable de provenance SLSA vive en `ci.yml`, depende del
-  job que publica a PyPI y recibe los SHA-256 de esos mismos archivos.
-  La atestación solo se genera después de que la publicación termina bien;
-  sigue pendiente verificar el primer release etiquetado.
+  El job `distribution` construye una sola vez y prueba los wheels y sdists
+  en cada PR/push; sube esos mismos archivos. El job `publish` descarga el
+  artefacto, coteja sus SHA-256 y lo publica a PyPI; SLSA depende de esa
+  publicación y recibe los hashes verificados. La atestación queda pendiente
+  de verificar en el primer release etiquetado.
 
 ### Correcciones de revisión del PR #6 (2026-11-30)
 
@@ -136,9 +137,10 @@ arreglados en esta misma versión, aún sin publicar:
 - El SBOM usa componentes CycloneDX `file` en `components`, sin la
   propiedad raíz no estándar `artifacts`. La prueba valida el documento
   contra el esquema oficial CycloneDX 1.6, sin depender de la red.
-- El job SLSA se ejecuta después del job `publish` y recibe los hashes
-  calculados sobre los wheels y sdists que se envían a PyPI. El SBOM se
-  sube por separado y nunca entra en `packages-dir: dist/`.
+- El job `distribution` construye y prueba wheel y sdist en cada PR/push;
+  el job `publish` descarga esos mismos archivos y verifica sus SHA-256
+  antes de publicarlos. SLSA depende de la publicación y recibe esos hashes
+  verificados. El SBOM se sube por separado y nunca entra en `dist/`.
 
 ## [3.1.1] — 2026-11-26
 
