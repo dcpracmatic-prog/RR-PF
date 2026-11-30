@@ -4,10 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rr-pf"
-version = "3.1.1"
+version = "3.1.2"
 description = "Exact rational numbers and rational enclosures, with a Fraction-based test oracle and a Lean 4 correspondence."
 readme = "README.md"
-license = { file = "LICENSE" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 keywords = ["rational", "interval arithmetic", "exact arithmetic", "testing", "lean4"]
 classifiers = [
@@ -16,11 +17,45 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=7"]
+test = ["pytest>=7", "hypothesis>=6", "jsonschema>=4", "PyYAML>=6"]
+# Hypothesis is needed only by tests/test_property.py. It is not a
+# runtime dependency: `pip install rr-pf` stays dependency-free.
+
+[project.scripts]
+rr-pf = "rr_pf.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+rr_pf = ["py.typed"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = [
+  "slow: tests que tardan minutos (exp(1000) exacto); se saltan por defecto, correr con pytest --run-slow (ver tests/conftest.py)",
+]
+
+# Mutation testing: `python -m mutmut run` (mutmut is a dev-only tool,
+# installed on demand: pip install mutmut). Se empieza por oracle.py,
+# que es donde estaba el bug 3.1.1; core.py se añade cuando el primero
+# esté en verde de mutantes. `also_copy` lleva el resto del paquete a
+# mutants/: mutmut solo copia el archivo mutado y sin __init__.py el
+# paquete no se puede importar.
+[tool.mutmut]
+source_paths = ["src/rr_pf/oracle.py", "src/rr_pf/core.py"]
+also_copy = [
+  "src/rr_pf/__init__.py",
+  "src/rr_pf/__main__.py",
+  "src/rr_pf/audit.py",
+  "src/rr_pf/cli.py",
+  "src/rr_pf/core.py",
+  "src/rr_pf/errors.py",
+  "src/rr_pf/testing.py",
+  "src/rr_pf/py.typed",
+  "tools",
+  ".github/workflows",
+  "lean/RRPF",
+]
+pytest_add_cli_args_test_selection = ["tests"]

@@ -31,6 +31,18 @@ jobs:
       - name: Run pytest
         run: pytest -q
 
+      - name: Builds are byte-deterministic
+        if: matrix.python-version == '3.12'
+        run: |
+          python -m pip install --upgrade build
+          export SOURCE_DATE_EPOCH=1700000000
+          rm -rf /tmp/dist-a /tmp/dist-b
+          python -m build --sdist --wheel --outdir /tmp/dist-a
+          python tools/normalize_sdist.py /tmp/dist-a/*.tar.gz
+          python -m build --sdist --wheel --outdir /tmp/dist-b
+          python tools/normalize_sdist.py /tmp/dist-b/*.tar.gz
+          diff <(cd /tmp/dist-a && sha256sum *) <(cd /tmp/dist-b && sha256sum *)
+
   lean:
     name: lake build + axiom audit (Lean v4.14.0)
     runs-on: ubuntu-latest
@@ -63,18 +75,16 @@ jobs:
       - name: Lean cases are up to date with the Python generator
         run: python3 tools/export_cases.py --check
 
-  publish:
-    # Only on a v* tag, after both test jobs pass. Uses PyPI Trusted Publishing (OIDC),
-    # so no API token is stored. The pending publisher on pypi.org must name this
-    # workflow file (ci.yml) and the environment below.
-    name: build and publish to PyPI
+  distribution:
+    # Build once and test the exact wheel/sdist on every PR and push.
+    # The publish job downloads these same files; it never rebuilds them.
+    name: build and verify release distributions
     needs: [python, lean]
-    if: startsWith(github.ref, 'refs/tags/v')
+    outputs:
+      hashes: ${{ steps.hash.outputs.hashes }}
     runs-on: ubuntu-latest
-    environment: release
     permissions:
       contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@v4
 
@@ -82,12 +92,131 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Build sdist and wheel
+      - name: Build sdist and wheel (deterministic)
         run: |
           python -m pip install --upgrade build
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           python -m build
+          python tools/normalize_sdist.py dist/*.tar.gz
+
+      - name: Generate CycloneDX SBOM outside the PyPI directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/rr-pf-release"
+          python tools/generate_sbom.py --out "$RUNNER_TEMP/rr-pf-release/sbom.cdx.json" --dist dist
+
+      - name: Test exact wheel distribution before PyPI
+        run: |
+          set -euo pipefail
+          venv="$RUNNER_TEMP/rr-pf-wheel-test"
+          python -m venv "$venv"
+          "$venv/bin/python" -m pip install --upgrade pip
+          "$venv/bin/python" -m pip install "pytest>=7" "hypothesis>=6" "jsonschema>=4" "PyYAML>=6"
+          "$venv/bin/python" -m pip install --no-deps dist/*.whl
+          EXPECTED_PREFIX="$venv" "$venv/bin/python" -c 'import os, rr_pf; p=os.path.realpath(rr_pf.__file__); root=os.path.realpath(os.environ["EXPECTED_PREFIX"]); assert os.path.commonpath([p, root]) == root, p'
+          cd "$RUNNER_TEMP"
+          "$venv/bin/python" -m pytest -q -c /dev/null -o "markers=slow: slow tests are opt-in" "$GITHUB_WORKSPACE/tests"
+
+      - name: Test exact sdist distribution before PyPI
+        run: |
+          set -euo pipefail
+          venv="$RUNNER_TEMP/rr-pf-sdist-test"
+          python -m venv "$venv"
+          "$venv/bin/python" -m pip install --upgrade pip
+          "$venv/bin/python" -m pip install "pytest>=7" "hypothesis>=6" "jsonschema>=4" "PyYAML>=6"
+          "$venv/bin/python" -m pip install --no-deps dist/*.tar.gz
+          EXPECTED_PREFIX="$venv" "$venv/bin/python" -c 'import os, rr_pf; p=os.path.realpath(rr_pf.__file__); root=os.path.realpath(os.environ["EXPECTED_PREFIX"]); assert os.path.commonpath([p, root]) == root, p'
+          cd "$RUNNER_TEMP"
+          "$venv/bin/python" -m pytest -q -c /dev/null -o "markers=slow: slow tests are opt-in" "$GITHUB_WORKSPACE/tests"
+
+      - name: Hash the exact distributions published to PyPI
+        id: hash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(dist/*.whl dist/*.tar.gz)
+          if (( ${#files[@]} < 2 )); then
+            echo "Expected at least one wheel and one sdist in dist/" >&2
+            exit 1
+          fi
+          printf 'hashes=%s\n' "$(sha256sum "${files[@]}" | base64 -w0)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload distributions as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ github.sha }}
+          path: dist/
+
+      - name: Download the uploaded distribution artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-${{ github.sha }}
+          path: ${{ runner.temp }}/rr-pf-artifact-roundtrip/dist
+
+      - name: Verify artifact round-trip preserved tested distributions
+        env:
+          EXPECTED_HASHES: ${{ steps.hash.outputs.hashes }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/rr-pf-artifact-roundtrip"
+          shopt -s nullglob
+          files=(dist/*.whl dist/*.tar.gz)
+          actual="$(sha256sum "${files[@]}" | base64 -w0)"
+          if [[ "$actual" != "$EXPECTED_HASHES" ]]; then
+            echo "Uploaded distribution artifact differs from tested files" >&2
+            exit 1
+          fi
+
+      - name: Upload SBOM as a separate workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ github.sha }}
+          path: ${{ runner.temp }}/rr-pf-release/sbom.cdx.json
+
+  publish:
+    name: Publish the tested distributions to PyPI
+    needs: [distribution]
+    if: startsWith(github.ref, 'refs/tags/v')
+    outputs:
+      hashes: ${{ needs.distribution.outputs.hashes }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download the exact tested distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: dist-${{ github.sha }}
+          path: dist/
+
+      - name: Verify downloaded files match the tested distribution hashes
+        env:
+          EXPECTED_HASHES: ${{ needs.distribution.outputs.hashes }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(dist/*.whl dist/*.tar.gz)
+          actual="$(sha256sum "${files[@]}" | base64 -w0)"
+          if [[ "$actual" != "$EXPECTED_HASHES" ]]; then
+            echo "Downloaded distributions differ from tested artifacts" >&2
+            exit 1
+          fi
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist/
+
+  provenance:
+    name: SLSA provenance for published distributions
+    needs: [publish]
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      actions: read
+      id-token: write
+      contents: write
+    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.0.0
+    with:
+      base64-subjects: "${{ needs.publish.outputs.hashes }}"
+      upload-assets: true
