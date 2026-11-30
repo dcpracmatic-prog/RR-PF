@@ -514,7 +514,15 @@ def verify_certificate(cert: Certificate) -> bool:
                 return False
             csr = ExactCSR(fields["shape"], fields["indptr"],
                            fields["indices"], fields["data"])
-            expected = dense_matvec(_dense_from_csr(csr), fields["x"])
+            vector = fields["x"]
+            # Certificate input is untrusted. Check the vector shape before
+            # any arithmetic, then verify directly in sparse CSR form; never
+            # allocate a dense matrix from attacker-controlled dimensions.
+            if not isinstance(vector, (list, tuple)):
+                return False
+            if len(vector) != csr.shape[1]:
+                return False
+            expected = csr.matvec(vector)
             return cert.output == f"y={[str(v) for v in expected]}"
     except Exception:
         return False
@@ -535,12 +543,18 @@ def _rand_interval(rng):
     return MNE._from_bounds(lo, hi)
 
 
+def _validate_case_count(n: int) -> None:
+    if type(n) is not int or n < 1:
+        raise InvalidInputError("n debe ser un entero positivo; una auditoría no puede tener cero casos")
+
+
 def generate_interval_cases(seed, n: int = 100) -> dict:
     """Casos de intervalos reproducibles: misma semilla, mismos casos.
 
     Devuelve un paquete con la semilla, el tipo y los casos (cotas
     como texto, para que el paquete sea serializable y auditable).
     """
+    _validate_case_count(n)
     rng = random.Random(seed)
     cases = []
     for _ in range(n):
@@ -557,6 +571,11 @@ def generate_csr_cases(seed, n: int = 100, max_rows: int = 4, max_cols: int = 4)
     válidos; la validación estricta se prueba aparte, en
     ``tests/test_audit.py``, con entradas inválidas explícitas.
     """
+    _validate_case_count(n)
+    if type(max_rows) is not int or max_rows < 0:
+        raise InvalidInputError("max_rows debe ser un entero no negativo")
+    if type(max_cols) is not int or max_cols < 0:
+        raise InvalidInputError("max_cols debe ser un entero no negativo")
     rng = random.Random(seed)
     cases = []
     for _ in range(n):
@@ -626,6 +645,7 @@ def run_audit(seed=20261129, n: int = 100) -> dict:
     El informe registra la semilla y la versión, y lista cada fallo
     con su caso; ``failed == []`` significa que todo pasó.
     """
+    _validate_case_count(n)
     failed = []
     checked = 0
 
