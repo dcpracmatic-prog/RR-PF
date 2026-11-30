@@ -42,7 +42,7 @@ def test_sbom_determinista_y_valido_con_esquema_oficial(tmp_path):
         )
         .with_resource(
             "http://cyclonedx.org/schema/jsf-0.82.schema.json",
-            __import__("referencing").Resource.from_contents(
+            Resource.from_contents(
                 json.loads((SCHEMA.parent / "jsf-0.82.schema.json").read_text(encoding="utf-8"))
             ),
         ),
