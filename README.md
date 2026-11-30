@@ -120,10 +120,12 @@ pip install ".[test]"
 pytest -q
 ```
 
-The suite has 139 tests. They cover the core arithmetic, the oracle, the
-Lean-case generator, and a randomized correspondence check between the Python
-code and the Lean formulas (fixed seed), plus Hypothesis property-based
-tests, a CSR validation fuzz, certificates, the CLI, and the audit suite.
+The suite covers the core arithmetic, the oracle, the Lean-case
+generator, and a randomized correspondence check between the Python code
+and the Lean formulas (fixed seed), plus Hypothesis property-based tests,
+CSR validation fuzzing, certificates, the CLI, and the audit suite.
+Distribution tests validate the generated CycloneDX 1.6 SBOM against the
+official schema vendored in `tests/schemas/` and check the release workflow.
 
 The oracle test suite includes a mutant that drops small terms. A
 float-vs-float comparison misses it for some sizes; the exact oracle catches it.
@@ -162,6 +164,10 @@ cases are up to date.
   pass. It builds the sdist and wheel and publishes them to PyPI via a
   trusted publisher (OIDC, GitHub environment `release`, which requires
   approval). No API token is stored in this repo.
+- The CycloneDX 1.6 SBOM is generated outside `dist/` and uploaded as a
+  separate workflow artifact; PyPI receives only the wheel and sdist.
+- After the publish job succeeds, the SLSA provenance job attests the SHA-256
+  hashes computed from those same wheel and sdist files.
 
 To release: bump `version` in `pyproject.toml` and `__version__` in
 `src/rr_pf/__init__.py`, merge to `main`, then tag the merge commit
