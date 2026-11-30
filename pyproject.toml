@@ -17,7 +17,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=7", "hypothesis>=6"]
+test = ["pytest>=7", "hypothesis>=6", "jsonschema>=4", "PyYAML>=6"]
 # Hypothesis is needed only by tests/test_property.py. It is not a
 # runtime dependency: `pip install rr-pf` stays dependency-free.
 
