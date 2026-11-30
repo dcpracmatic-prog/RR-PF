@@ -63,11 +63,12 @@ pip install ".[test]"
 pytest -q
 ```
 
-La suite tiene 139 pruebas. Cubren la aritmética básica, el oráculo, el
-generador de casos de Lean y una comprobación aleatoria (semilla fija) de
-correspondencia entre el código Python y las fórmulas de Lean, más tests
-property-based con Hypothesis, fuzzing de validación CSR, certificados,
-el CLI y la suite de auditoría.
+La suite cubre la aritmética básica, el oráculo, el generador de casos de
+Lean y una comprobación aleatoria (semilla fija) de correspondencia entre
+el código Python y las fórmulas de Lean, además de tests property-based con
+Hypothesis, fuzzing de validación CSR, certificados, CLI y auditoría.
+Las pruebas de distribución validan el SBOM CycloneDX 1.6 contra el esquema
+oficial incluido en `tests/schemas/` y comprueban el workflow de release.
 
 La suite del oráculo incluye un mutante que descarta términos pequeños. La
 comparación float contra float no lo detecta para algunos tamaños; el oráculo
@@ -121,7 +122,10 @@ Toolchain: `leanprover/lean4:v4.14.0`, Mathlib `v4.14.0`.
 
 `.github/workflows/ci.yml` ejecuta `pytest` en Python y `lake build` en Lean,
 verifica la lista de axiomas de los teoremas clave y comprueba que los casos
-de Lean generados están al día.
+de Lean generados están al día. En tags `v*`, publica wheel y sdist mediante
+OIDC; el SBOM CycloneDX se sube como artefacto independiente fuera de
+`dist/`. Tras una publicación satisfactoria, SLSA atestigua los hashes
+SHA-256 de esos mismos archivos, no los de una reconstrucción separada.
 
 ## Licencia
 
