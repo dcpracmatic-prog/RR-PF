@@ -25,6 +25,16 @@ from .audit import replay_log, run_audit
 __all__ = ["main"]
 
 
+def _positive_int(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("debe ser un entero positivo") from None
+    if parsed < 1:
+        raise argparse.ArgumentTypeError("debe ser un entero positivo")
+    return parsed
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="rr-pf", description="Auditoría de RR-PF sin escribir código.")
@@ -35,7 +45,7 @@ def _parser() -> argparse.ArgumentParser:
 
     audit = sub.add_parser("audit", help="correr la suite de auditoría con semilla")
     audit.add_argument("--seed", type=int, default=20261129)
-    audit.add_argument("--n", type=int, default=100)
+    audit.add_argument("--n", type=_positive_int, default=100)
 
     sub.add_parser("version", help="mostrar la versión")
     return parser
