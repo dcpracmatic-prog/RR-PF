@@ -122,10 +122,16 @@ Toolchain: `leanprover/lean4:v4.14.0`, Mathlib `v4.14.0`.
 
 `.github/workflows/ci.yml` ejecuta `pytest` en Python y `lake build` en Lean,
 verifica la lista de axiomas de los teoremas clave y comprueba que los casos
-de Lean generados están al día. En tags `v*`, publica wheel y sdist mediante
-OIDC; el SBOM CycloneDX se sube como artefacto independiente fuera de
-`dist/`. Tras una publicación satisfactoria, SLSA atestigua los hashes
-SHA-256 de esos mismos archivos, no los de una reconstrucción separada.
+de Lean generados están al día. El job `distribution` corre en cada PR y push:
+construye una vez wheel y sdist, instala cada artefacto en un entorno aislado
+y ejecuta las pruebas sobre el paquete instalado. Sube esos mismos archivos
+como artefacto de workflow.
+
+El SBOM CycloneDX 1.6 se genera fuera de `dist/` y se sube por separado; PyPI
+solo recibe wheel y sdist. En tags `v*`, `publish` descarga el artefacto ya
+probado y verifica que sus SHA-256 coincidan con los calculados en
+`distribution` antes de publicarlo mediante OIDC. Después de una publicación
+correcta, SLSA atestigua esos mismos hashes sin reconstruir los paquetes.
 
 ## Licencia
 
