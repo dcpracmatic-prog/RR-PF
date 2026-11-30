@@ -1,21 +1,23 @@
-"""Tests de distribución (#6): SBOM determinista y workflows válidos."""
+"""Tests de distribución: SBOM CycloneDX oficial y workflows de release."""
 import json
 import subprocess
 import sys
 from pathlib import Path
 
-import pytest
+import jsonschema
+import yaml
 
 REPO = Path(__file__).resolve().parent.parent
+SCHEMA = REPO / "tests" / "schemas" / "bom-1.6.schema.json"
 
 
-def test_sbom_determinista_y_con_version(tmp_path):
+def test_sbom_determinista_y_valido_con_esquema_oficial(tmp_path):
     dist = tmp_path / "dist"
     dist.mkdir()
-    (dist / "rr_pf-3.1.2-py3-none-any.whl").write_bytes(b"x")
-    (dist / "rr_pf-3.1.2.tar.gz").write_bytes(b"y")
+    (dist / "rr_pf-3.1.2-py3-none-any.whl").write_bytes(b"wheel")
+    (dist / "rr_pf-3.1.2.tar.gz").write_bytes(b"sdist")
     outs = []
-    for name in ("a.json", "b.json"):
+    for name in ("a.cdx.json", "b.cdx.json"):
         out = tmp_path / name
         r = subprocess.run(
             [sys.executable, str(REPO / "tools" / "generate_sbom.py"),
@@ -23,24 +25,48 @@ def test_sbom_determinista_y_con_version(tmp_path):
             capture_output=True, text=True)
         assert r.returncode == 0, r.stderr
         outs.append(out.read_bytes())
+
     assert outs[0] == outs[1]  # determinista byte a byte
     sbom = json.loads(outs[0])
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    jsonschema.Draft7Validator.check_schema(schema)
+    jsonschema.validate(instance=sbom, schema=schema)
+
+    assert sbom["$schema"] == "http://cyclonedx.org/schema/bom-1.6.schema.json"
     assert sbom["bomFormat"] == "CycloneDX" and sbom["specVersion"] == "1.6"
+    assert "artifacts" not in sbom
     comp = sbom["metadata"]["component"]
     assert (comp["name"], comp["version"]) == ("rr-pf", "3.1.2")
-    assert len(sbom["artifacts"]) == 2
-    assert all(len(a["hashes"][0]["content"]) == 64 for a in sbom["artifacts"])
+    files = [c for c in sbom["components"] if c["type"] == "file"]
+    assert len(files) == 2
+    assert {c["name"] for c in files} == {
+        "rr_pf-3.1.2-py3-none-any.whl", "rr_pf-3.1.2.tar.gz"
+    }
+    assert all(len(c["hashes"][0]["content"]) == 64 for c in files)
 
 
-def test_workflows_yaml_validos_y_con_slsa():
-    yaml = pytest.importorskip("yaml")
-    ci = yaml.safe_load((REPO / ".github" / "workflows" / "ci.yml").read_text())
+def test_workflows_yaml_validos_y_slsa_usa_hashes_publicados():
+    ci_path = REPO / ".github" / "workflows" / "ci.yml"
+    ci = yaml.safe_load(ci_path.read_text(encoding="utf-8"))
     assert "python" in ci["jobs"] and "publish" in ci["jobs"]
     publish = ci["jobs"]["publish"]
-    build_step = next(s for s in publish["steps"]
-                      if s.get("name", "").startswith("Build sdist"))
-    assert "SOURCE_DATE_EPOCH" in build_step["run"]
-    assert "generate_sbom.py" in build_step["run"]
-    slsa = yaml.safe_load((REPO / ".github" / "workflows" / "slsa.yml").read_text())
-    assert "provenance" in slsa["jobs"]
-    assert "slsa-github-generator" in str(slsa["jobs"]["provenance"]["uses"])
+    build = next(s for s in publish["steps"]
+                 if s.get("name", "").startswith("Build sdist"))
+    sbom = next(s for s in publish["steps"]
+                if s.get("name", "").startswith("Generate CycloneDX"))
+    hash_step = next(s for s in publish["steps"]
+                     if s.get("id") == "hash")
+    assert "SOURCE_DATE_EPOCH" in build["run"]
+    assert "normalize_sdist.py" in build["run"]
+    assert '--out "$RUNNER_TEMP/' in sbom["run"]
+    assert "dist/sbom.json" not in sbom["run"]
+    assert "sha256sum" in hash_step["run"] and "dist/*.whl" in hash_step["run"]
+    assert publish["outputs"]["hashes"] == "${{ steps.hash.outputs.hashes }}"
+    assert publish["steps"][-1]["with"]["packages-dir"] == "dist/"
+
+    provenance = ci["jobs"]["provenance"]
+    assert provenance["needs"] == ["publish"]
+    assert "slsa-github-generator" in provenance["uses"]
+    assert provenance["with"]["base64-subjects"] == "${{ needs.publish.outputs.hashes }}"
+    assert provenance["with"]["upload-assets"] is True
+    assert not (REPO / ".github" / "workflows" / "slsa.yml").exists()
