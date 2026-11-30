@@ -65,32 +65,53 @@ def test_sbom_determinista_y_valido_con_esquema_oficial(tmp_path):
 def test_workflows_yaml_validos_y_slsa_usa_hashes_publicados():
     ci_path = REPO / ".github" / "workflows" / "ci.yml"
     ci = yaml.safe_load(ci_path.read_text(encoding="utf-8"))
-    assert "python" in ci["jobs"] and "publish" in ci["jobs"]
-    publish = ci["jobs"]["publish"]
-    build = next(s for s in publish["steps"]
+    assert {"python", "lean", "distribution", "publish", "provenance"} <= set(ci["jobs"])
+
+    distribution = ci["jobs"]["distribution"]
+    assert distribution["needs"] == ["python", "lean"]
+    build = next(s for s in distribution["steps"]
                  if s.get("name", "").startswith("Build sdist"))
-    sbom = next(s for s in publish["steps"]
+    sbom = next(s for s in distribution["steps"]
                 if s.get("name", "").startswith("Generate CycloneDX"))
-    wheel_test = next(s for s in publish["steps"]
+    wheel_test = next(s for s in distribution["steps"]
                       if s.get("name", "").startswith("Test exact wheel"))
-    sdist_test = next(s for s in publish["steps"]
+    sdist_test = next(s for s in distribution["steps"]
                       if s.get("name", "").startswith("Test exact sdist"))
-    hash_step = next(s for s in publish["steps"]
+    hash_step = next(s for s in distribution["steps"]
                      if s.get("id") == "hash")
-    publish_step = next(s for s in publish["steps"]
-                        if s.get("name") == "Publish to PyPI")
+    dist_upload = next(s for s in distribution["steps"]
+                       if s.get("name", "").startswith("Upload distributions"))
+    sbom_upload = next(s for s in distribution["steps"]
+                       if s.get("name", "").startswith("Upload SBOM"))
+
     assert "SOURCE_DATE_EPOCH" in build["run"]
     assert "normalize_sdist.py" in build["run"]
     assert '--out "$RUNNER_TEMP/' in sbom["run"]
     assert "dist/sbom.json" not in sbom["run"]
-    assert "sha256sum" in hash_step["run"] and "dist/*.whl" in hash_step["run"]
     assert "pytest" in wheel_test["run"] and "dist/*.whl" in wheel_test["run"]
     assert "pytest" in sdist_test["run"] and "dist/*.tar.gz" in sdist_test["run"]
-    assert publish["steps"].index(wheel_test) < publish["steps"].index(hash_step)
-    assert publish["steps"].index(sdist_test) < publish["steps"].index(hash_step)
-    assert publish["steps"].index(hash_step) < publish["steps"].index(publish_step)
-    assert publish["outputs"]["hashes"] == "${{ steps.hash.outputs.hashes }}"
+    assert distribution["steps"].index(wheel_test) < distribution["steps"].index(hash_step)
+    assert distribution["steps"].index(sdist_test) < distribution["steps"].index(hash_step)
+    assert distribution["steps"].index(hash_step) < distribution["steps"].index(dist_upload)
+    assert "dist-${{ github.sha }}" in dist_upload["with"]["name"]
+    assert "sbom-${{ github.sha }}" in sbom_upload["with"]["name"]
+    assert distribution["outputs"]["hashes"] == "${{ steps.hash.outputs.hashes }}"
+
+    publish = ci["jobs"]["publish"]
+    assert publish["needs"] == ["distribution"]
+    assert publish["if"] == "startsWith(github.ref, 'refs/tags/v')"
+    download = next(s for s in publish["steps"]
+                    if s.get("name", "").startswith("Download the exact tested"))
+    verify = next(s for s in publish["steps"]
+                  if s.get("name", "").startswith("Verify downloaded files"))
+    publish_step = next(s for s in publish["steps"]
+                        if s.get("name") == "Publish to PyPI")
+    assert download["with"]["name"] == "dist-${{ github.sha }}"
+    assert "sha256sum" in verify["run"] and "EXPECTED_HASHES" in verify["env"]
+    assert publish["steps"].index(download) < publish["steps"].index(verify)
+    assert publish["steps"].index(verify) < publish["steps"].index(publish_step)
     assert publish_step["with"]["packages-dir"] == "dist/"
+    assert publish["outputs"]["hashes"] == "${{ needs.distribution.outputs.hashes }}"
 
     provenance = ci["jobs"]["provenance"]
     assert provenance["needs"] == ["publish"]
