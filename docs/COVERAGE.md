@@ -269,9 +269,9 @@ mutante por nombre.
 | Pieza | Estado |
 |---|---|
 | Versionado semántico + `CHANGELOG.md` | sí; 3.1.2 es el fix del bug CSR (3.1.1 lo llevaba y debió ser 3.1.2). |
-| Builds deterministas | sí; wheel determinista con `SOURCE_DATE_EPOCH` desde el commit del tag en `ci.yml`; sdist normalizado con `tools/normalize_sdist.py` (mtimes de miembros, uid/gid y header gzip a `SOURCE_DATE_EPOCH`); dos builds dan el mismo sha256 en wheel y sdist, verificado. |
+| Builds deterministas | sí; el job `distribution` construye wheel y sdist en cada PR/push con `SOURCE_DATE_EPOCH`; sdist normalizado con `tools/normalize_sdist.py` (mtimes de miembros, uid/gid y header gzip); dos builds dan el mismo SHA-256 en wheel y sdist. |
 | SBOM | sí; `tools/generate_sbom.py` genera CycloneDX 1.6 con wheels y sdists como componentes `file`, hashes SHA-256 y sin timestamps. Se valida contra el esquema oficial guardado en `tests/schemas/`. Se sube como artefacto independiente fuera de `dist/`; PyPI recibe solo wheel y sdist. |
-| Provenance SLSA | **configurado, pendiente de primer tag**: el job reusable está en `ci.yml`, depende del job `publish` y recibe los hashes calculados sobre los mismos wheels y sdists que se publican en PyPI. Solo se ejecuta después de que ese job termina correctamente. No afirmar que existe una attestation hasta verificarla en un release etiquetado. |
+| Provenance SLSA | **configurado, pendiente de primer tag**: `distribution` construye y prueba en cada PR/push; `publish` descarga ese artefacto exacto y coteja otra vez sus hashes antes de subirlo a PyPI; `provenance` depende de `publish` y recibe los mismos SHA-256. No afirmar que existe una attestation hasta verificarla en un release etiquetado. |
 | `py.typed` + type hints | sí, en la API pública. |
 
 ## Fuera de alcance (declarado, no olvidado)
@@ -280,7 +280,7 @@ mutante por nombre.
 - `mpmath.iv` es la alternativa para trigonométricas.
 - Sin intervalo vacío ni no acotado.
 - `exp`/`log` no tienen teorema Lean ni certificado todavía.
-- La provenance SLSA no se ha validado todavía en un release con tag; el job se ejecuta después de publicar y usa los hashes de los archivos publicados.
+- La provenance SLSA no se ha validado todavía en un release con tag; el job atestigua, después de publicar, los archivos construidos y probados en `distribution` y verificados de nuevo antes de PyPI.
 - El benchmark (`bench.py`) mide, no prueba: una sola corrida no
   significa nada; la mediana de 5 repeticiones con cargas fijas es
   lo que se publica.
