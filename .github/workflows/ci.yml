@@ -118,7 +118,7 @@ jobs:
             echo "Expected at least one wheel and one sdist in dist/" >&2
             exit 1
           fi
-          printf 'hashes=%s\\n' "$(sha256sum "${files[@]}" | base64 -w0)" >> "$GITHUB_OUTPUT"
+          printf 'hashes=%s\n' "$(sha256sum "${files[@]}" | base64 -w0)" >> "$GITHUB_OUTPUT"
 
       - name: Upload distributions as workflow artifact
         uses: actions/upload-artifact@v4
