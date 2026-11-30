@@ -30,7 +30,23 @@ def test_sbom_determinista_y_valido_con_esquema_oficial(tmp_path):
     sbom = json.loads(outs[0])
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
     jsonschema.Draft7Validator.check_schema(schema)
-    jsonschema.validate(instance=sbom, schema=schema)
+    registry = jsonschema.validators.Draft7Validator(
+        schema,
+        registry=__import__("referencing").Registry()
+        .with_resource(
+            "http://cyclonedx.org/schema/spdx.schema.json",
+            __import__("referencing").Resource.from_contents(
+                json.loads((SCHEMA.parent / "spdx.schema.json").read_text(encoding="utf-8"))
+            ),
+        )
+        .with_resource(
+            "http://cyclonedx.org/schema/jsf-0.82.schema.json",
+            __import__("referencing").Resource.from_contents(
+                json.loads((SCHEMA.parent / "jsf-0.82.schema.json").read_text(encoding="utf-8"))
+            ),
+        ),
+    )
+    registry.validate(sbom)
 
     assert sbom["$schema"] == "http://cyclonedx.org/schema/bom-1.6.schema.json"
     assert sbom["bomFormat"] == "CycloneDX" and sbom["specVersion"] == "1.6"
