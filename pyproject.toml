@@ -9,12 +9,20 @@ description = "Exact rational numbers and rational enclosures, with a Fraction-b
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+authors = [{ name = "DC PRACMATIC" }]
+maintainers = [{ name = "DC PRACMATIC" }]
 requires-python = ">=3.10"
 keywords = ["rational", "interval arithmetic", "exact arithmetic", "testing", "lean4"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "Topic :: Scientific/Engineering :: Mathematics",
 ]
+
+[project.urls]
+Homepage = "https://github.com/dcpracmatic-prog/RR-PF"
+Repository = "https://github.com/dcpracmatic-prog/RR-PF"
+Issues = "https://github.com/dcpracmatic-prog/RR-PF/issues"
+Changelog = "https://github.com/dcpracmatic-prog/RR-PF/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 test = ["pytest>=7", "hypothesis>=6", "jsonschema>=4", "PyYAML>=6"]
