@@ -5,12 +5,19 @@ ajustes que solo puede confirmar o realizar el propietario en PyPI y GitHub.
 
 ## Estado del candidato 3.1.2
 
-- El PR #6 está integrado en `main`.
+- Los PR #6 y #7 están integrados en `main`.
 - `pyproject.toml`, `src/rr_pf/__init__.py` y la primera entrada de
   `CHANGELOG.md` declaran `3.1.2`.
+- Estado comprobado el 2026-12-03: PyPI publica `3.1.1`; el tag más reciente
+  del repositorio es `v3.1.1`. No existe todavía el tag `v3.1.2` ni un
+  GitHub Release para `3.1.2`.
+- El commit `18b0ba9a8796eae96a5cd3e6dcf99d6f06807679` pasó el CI
+  (run #108): Python 3.10/3.12, Lean, validación de versión, build y pruebas
+  de wheel y sdist. Los jobs `publish` y `provenance` se omitieron porque
+  la ejecución fue un push a `main`, no un tag.
 - No se debe crear todavía el tag ni iniciar una publicación hasta que esta
-  revisión esté integrada, el CI esté verde y se compruebe la configuración
-  externa descrita abajo.
+  revisión adicional esté integrada, el CI esté verde y se compruebe la
+  configuración externa descrita abajo.
 - Esta revisión no crea tags, no publica paquetes y no genera attestations.
 
 ## Controles que quedan en el repositorio
@@ -30,9 +37,10 @@ fallarán en `distribution`. Como `publish` depende de ese job, no podrá
 publicar un tag rechazado. La comprobación también corre en PR y pushes de
 ramas para detectar desalineaciones de versión antes de un release.
 
-Los metadatos PEP 621 declaran el nombre público `DC PRACMATIC` como autor y
-mantenedor, y enlazan el repositorio, incidencias y changelog. No se ha
-añadido una dirección de correo.
+Los metadatos PEP 621 identifican a Arturo Salvador Balderas Hernández como
+autor y mantenedor, con `DC PRACMATIC` como alias/firma de consultoría y
+diseño de la misma persona. El alias también tiene un enlace público en
+`project.urls`. No se ha añadido una dirección de correo.
 
 ## Configuración manual pendiente en PyPI
 
@@ -123,11 +131,10 @@ git push origin v3.1.2
 
 ## Nota de titularidad de la licencia
 
-`LICENSE` conserva el texto plantilla
-`Copyright [yyyy] [name of copyright owner]`. No lo he sustituido por el
-nombre público del perfil GitHub: la autoría mostrada en GitHub y la identidad
-jurídica titular del copyright no son necesariamente equivalentes. Confirma
-el titular y el año antes de editar ese aviso.
+`LICENSE` identifica un único titular: `Arturo Salvador Balderas Hernández
+(DC PRACMATIC)`. El nombre entre paréntesis es el alias/firma de la misma
+persona; no representa a un segundo titular ni a una entidad separada. La
+línea de copyright ya está actualizada en `main`.
 
 ## Referencias oficiales
 
