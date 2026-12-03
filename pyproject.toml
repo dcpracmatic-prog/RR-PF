@@ -9,7 +9,7 @@ description = "Exact rational numbers and rational enclosures, with a Fraction-b
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-authors = [{ name = "DC PRACMATIC" }]
+authors = [{ name = "Arturo Salvador Balderas Hernández" }]
 maintainers = [{ name = "DC PRACMATIC" }]
 requires-python = ">=3.10"
 keywords = ["rational", "interval arithmetic", "exact arithmetic", "testing", "lean4"]
