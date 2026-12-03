@@ -9,8 +9,12 @@ description = "Exact rational numbers and rational enclosures, with a Fraction-b
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-authors = [{ name = "Arturo Salvador Balderas Hernández" }]
-maintainers = [{ name = "DC PRACMATIC" }]
+authors = [
+  { name = "Arturo Salvador Balderas Hernández" },
+]
+maintainers = [
+  { name = "Arturo Salvador Balderas Hernández" },
+]
 requires-python = ">=3.10"
 keywords = ["rational", "interval arithmetic", "exact arithmetic", "testing", "lean4"]
 classifiers = [
@@ -23,11 +27,11 @@ Homepage = "https://github.com/dcpracmatic-prog/RR-PF"
 Repository = "https://github.com/dcpracmatic-prog/RR-PF"
 Issues = "https://github.com/dcpracmatic-prog/RR-PF/issues"
 Changelog = "https://github.com/dcpracmatic-prog/RR-PF/blob/main/CHANGELOG.md"
+"DC PRACMATIC" = "https://github.com/dcpracmatic-prog"
+ORCID = "https://orcid.org/0009-0002-9090-8778"
 
 [project.optional-dependencies]
 test = ["pytest>=7", "hypothesis>=6", "jsonschema>=4", "PyYAML>=6"]
-# Hypothesis is needed only by tests/test_property.py. It is not a
-# runtime dependency: `pip install rr-pf` stays dependency-free.
 
 [project.scripts]
 rr-pf = "rr_pf.cli:main"
@@ -45,12 +49,7 @@ markers = [
   "slow: tests que tardan minutos (exp(1000) exacto); se saltan por defecto, correr con pytest --run-slow (ver tests/conftest.py)",
 ]
 
-# Mutation testing: `python -m mutmut run` (mutmut is a dev-only tool,
-# installed on demand: pip install mutmut). Se empieza por oracle.py,
-# que es donde estaba el bug 3.1.1; core.py se añade cuando el primero
-# esté en verde de mutantes. `also_copy` lleva el resto del paquete a
-# mutants/: mutmut solo copia el archivo mutado y sin __init__.py el
-# paquete no se puede importar.
+
 [tool.mutmut]
 source_paths = ["src/rr_pf/oracle.py", "src/rr_pf/core.py"]
 also_copy = [
