@@ -1,18 +1,3 @@
-"""Casos límite: serialización estable (#11), interop NumPy (#13),
-helpers pytest (#14), errores tipados (#7) y límites documentados (#10).
-
-Lo que NO existe, y se deja escrito aquí para que nadie lo suponga:
-
-- Intervalo vacío: no hay valor que lo represente. ``_from_bounds``
-  con ``lo > hi`` levanta ``IntervalDomainError``.
-- Intervalo no acotado / infinito: no existe. ``MNE(float('inf'))``
-  levanta ``ValueError``. Quien necesite ``(-inf, inf)`` debe usar
-  otro tipo y documentar dónde pierde la garantía.
-- Inmutabilidad: ``MNE`` no tiene API de mutación y usa ``__slots__``
-  (no se le pueden colgar atributos); las operaciones devuelven
-  objetos nuevos. ``_lo``/``_hi`` son privados por convención, no
-  por bloqueo de ``__setattr__``.
-"""
 import pickle
 import threading
 from fractions import Fraction
@@ -181,3 +166,17 @@ def test_hilos_no_corrompen_resultados():
     for t in threads:
         t.join()
     assert errors == []
+
+
+# ---------- #10 sqrt con digits=0 (regresión de cobertura) ---------------
+
+def test_sqrt_con_cero_digitos_sigue_encerrando_la_raiz():
+    # Documentado en docs/COVERAGE.md como cubierto; ausente en GitHub
+    # desde 2026-12-03. Este test verifica el borde digits=0: la cota
+    # inferior es floor(sqrt(2))=1 y la superior ceil(sqrt(2))=2,
+    # y el enclosure sigue siendo correcto aunque el ancho sea máximo.
+    result = MNE(2).sqrt(digits=0)
+    lo, hi = result.bounds()
+    assert lo == 1
+    assert hi == 2
+    assert lo * lo <= 2 <= hi * hi
