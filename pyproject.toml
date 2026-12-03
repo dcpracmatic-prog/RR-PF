@@ -10,10 +10,10 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [
-  { name = "Arturo Salvador Balderas Hernández" },
+  { name = "Arturo Salvador Balderas Hernández (DC PRACMATIC)" },
 ]
 maintainers = [
-  { name = "Arturo Salvador Balderas Hernández" },
+  { name = "Arturo Salvador Balderas Hernández (DC PRACMATIC)" },
 ]
 requires-python = ">=3.10"
 keywords = ["rational", "interval arithmetic", "exact arithmetic", "testing", "lean4"]
