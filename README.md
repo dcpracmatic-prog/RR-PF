@@ -184,11 +184,6 @@ To release: bump `version` in `pyproject.toml` and `__version__` in
 `src/rr_pf/__init__.py`, merge to `main`, then tag the merge commit
 `vX.Y.Z` and push the tag. The tag must match the package version.
 
-## Languages
-
-- English: this file.
-- Español: [README.es.md](README.es.md).
-
 ## License
 
 See [LICENSE](LICENSE).
