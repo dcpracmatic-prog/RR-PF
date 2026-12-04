@@ -113,6 +113,14 @@ def test_errores_tipados_son_valueerror():
         MNE.parse("no-es-un-numero")
 
 
+def test_parse_fraccion_malformada_usa_error_tipado():
+    with pytest.raises(InvalidInputError, match="fracción no válido"):
+        MNE.parse("1/")
+    # Un denominador cero es un error aritmético, no un error de sintaxis.
+    with pytest.raises(ZeroDivisionError):
+        MNE.parse("1/0")
+
+
 def test_exact_sum_es_el_nombre_honesto():
     assert exact_sum is kahan_sum
     assert exact_sum([0.1] * 10).exact == 1

@@ -139,7 +139,12 @@ class MNE:
         y ... ; tambien ".5"."""
         t = str(text).strip()
         if "/" in t:
-            return cls(Fraction(t))
+            try:
+                return cls(Fraction(t))
+            except ValueError as exc:
+                raise InvalidInputError(
+                    f"Formato de fracción no válido: {text!r}"
+                ) from exc
         if "(" in t and ")" in t:
             t = t.replace("(", "[").replace(")", "]")
         if t.endswith("..."):

@@ -8,6 +8,13 @@ esta versión corrige ese error de versionado además del bug.
 
 ## [3.1.2] — 2026-11-29
 
+### Corregido (validación del parser, 2026-12-03)
+
+- `MNE.parse` convierte los errores de sintaxis de fracciones (por ejemplo,
+  `"1/"`) en `InvalidInputError`, de forma coherente con el resto de los
+  errores de entrada tipados. Un denominador cero (`"1/0"`) conserva
+  `ZeroDivisionError`, porque es un error aritmético y no de formato.
+
 ### Corregido (bug real, encontrado por auditoría externa)
 
 - **Validación CSR: `int()` truncaba los índices.** En 3.1.1
