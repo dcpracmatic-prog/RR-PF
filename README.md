@@ -7,8 +7,7 @@ Exact rational numbers and rational intervals that enclose them, with a
 [![Dependency Graph](https://github.com/dcpracmatic-prog/RR-PF/actions/workflows/dependabot/update-graph/badge.svg)](https://github.com/dcpracmatic-prog/RR-PF/actions/workflows/dependabot/update-graph)
 [![CI](https://github.com/dcpracmatic-prog/RR-PF/actions/workflows/ci.yml/badge.svg)](https://github.com/dcpracmatic-prog/RR-PF/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-
-
+[![PyPkgScore](https://pypkgscore.com/badge/rr-pf.svg)](https://pypkgscore.com/p/rr-pf/)
 
 ## Install
 
