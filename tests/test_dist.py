@@ -98,7 +98,7 @@ def test_workflows_yaml_validos_y_slsa_usa_hashes_publicados():
     assert distribution["steps"].index(sdist_test) < distribution["steps"].index(hash_step)
     assert distribution["steps"].index(hash_step) < distribution["steps"].index(dist_upload)
     assert "dist-${{ github.sha }}" in dist_upload["with"]["name"]
-    assert download_roundtrip["uses"] == "actions/download-artifact@v4"
+    assert download_roundtrip["uses"] == "actions/download-artifact@v8"
     assert download_roundtrip["with"]["name"] == dist_upload["with"]["name"]
     assert "sha256sum" in verify_roundtrip["run"] and "EXPECTED_HASHES" in verify_roundtrip["env"]
     assert distribution["steps"].index(dist_upload) < distribution["steps"].index(download_roundtrip)
